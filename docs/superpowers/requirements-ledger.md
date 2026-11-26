@@ -1,6 +1,7 @@
 # EPUB vocabulary reader: requirements ledger
 
-Updated: 2026-11-26. Stage: design builder-reviewed; awaiting user approval.
+Updated: 2026-11-26. Stage: Astra-high corrections and re-review complete;
+overall design approval pending.
 Owner: controller. Product implementation has not started.
 
 ## Confirmed requirements
@@ -44,24 +45,32 @@ and product verification remain pending.
 - Alternative considered: integrate an existing browser EPUB renderer for its
   presentation/navigation support, at the cost of more complex annotation and
   input integration. User chose direct control of text/annotation interaction.
-- Proposed format/anchors are described in the design: deterministic source
-  IDs, editable JSON/JSON Lines, and a compiled SQLite index. The original EPUB
-  and its separate validated index remain server inputs (R15). Field-level
-  definitions remain implementation-planning work.
+- Proposed format/anchors: immutable source blocks/ranges, response-supplied
+  segmentation for arbitrary languages, coverage groups with fused/disconnected
+  component analyses, editable JSON/JSON Lines, and a compiled SQLite index.
+  The original EPUB and its separate validated index remain server inputs
+  (R15). Exact fields remain planning work; there is no mandatory precomputed
+  whitespace-word inventory or language-profile allowlist.
 - Proposed: distinguish unreviewed, known, and to-practise entries. Exclusion of
   manually marked known entries is now confirmed (R22); the other transitions
   are proposed in the design.
-- Proposed: direction-specific adaptive progress and the design's interval
-  schedule; these details await overall design approval.
-- Proposed: Python server stores progress/selections/results. Portability and
-  cross-device transfer are undecided; knowledge/history are per book (R18).
-- Pending: Android Python environment (Termux is a candidate), supported runtime
-  versions, frontend approach, and reader navigation/display choices.
+- Proposed: direction-specific adaptive progress, interval schedule, shared
+  grading transitions across modes, explicit retry tickets, and transactionally
+  versioned results. Known actions invalidate active/queued cards.
+- Proposed: namespace-scoped progress in private platform application data,
+  immutable retained index generations, and explicit reconciliation into a new
+  progress file. Changed learning targets reset affected scheduling only after
+  explicit acceptance; identity changes need a mapping. Old history/files and
+  manual Known states are retained. These policies await overall approval.
+- Proposed runtime defaults: Termux on Android, Python 3.11+, plain browser JS,
+  English UI, single learner per progress file, manual closed-server transfer,
+  and reflowable EPUB 2/3 presentation support. None has been individually
+  approved by the six numbered answers; they await overall design approval.
 - Visual companion accepted. User approved the reader/trainer preview's layout
   and clarified every word must be clickable (R02). Preview only annotates
-  selected sample words; full coverage is a product requirement. Exact answer
-  checking/state defaults shown in the preview remain proposals, not separate
-  user approvals. Preview is not product implementation.
+  selected sample words; full coverage is a product requirement. The later
+  R20-R24 decisions supersede any conflicting preview defaults. Preview is not
+  product implementation.
 - Word/phrase saving confirmed separately (R19). A separable verb remains one
   lexical entry; independently savable larger expressions are separate cards.
 - User resolved all six questions from the conversation review: strict answer
@@ -69,9 +78,8 @@ and product verification remain pending.
   proposed table coverage, and corrections in editable text annotations.
 - Pending: actual large-book spike/validation; a model producing a complete,
   linguistically correct index in one job has not been demonstrated.
-- Reader approach has been selected. Finish design discussion, write/review the
-  design, then request design approval before implementation planning under the
-  brainstorming skill.
+- Reader approach is selected; the current design requires re-review and
+  overall approval before implementation planning under brainstorming.
 - Full draft: specs/2026-11-26-epub-vocabulary-reader-design.md. It marks
   remaining controller-proposed defaults explicitly. It covers
   preparation/index contracts, whole-book feasibility, validation limits,
@@ -87,11 +95,27 @@ and product verification remain pending.
   A focused follow-up by the same read-only reviewer after the language,
   noun-target, and editable-annotation corrections also returned "nothing
   important left". Documentation consistency/whitespace checks passed.
+- User requested a full Astra/high audit. The read-only astra_design_audit
+  dispatch requested gpt-6-astra/high and was accepted; runtime metadata/usage
+  are not exposed. It found eight contract flaws plus storage/ledger issues.
+  Its initial verdict supersedes any readiness inferred from builder checks:
+  not ready for implementation planning until corrected. See
+  reviews/2026-11-26-astra-design-audit.md for findings and correction status.
+- A01-A10 now have concrete draft corrections: generation/progress identity and
+  reconciliation, direction-safe prompts/masks, fused components, general
+  multilingual spans, shared/concurrent schedule rules, active Known exclusion,
+  complete chapter ownership/footnote study links, private mutable storage,
+  and corrected review provenance. Their new policy defaults are proposed, not
+  silently user-approved. Astra re-review confirmed A01-A10 resolved, then
+  confirmed the final generic-target/gender-inventory clarification. Final
+  verdict: no blocking design findings; ready for planning subject to overall
+  user approval and the early whole-book feasibility gate.
 
 ## Evidence and next step
 
 - Repository initially contained only untracked AGENTS.md; no commits or code.
-- Files changed during brainstorming: this ledger, the design draft, and .gitignore (excludes
+- Files changed during brainstorming: this ledger, the design draft, the Astra
+  review record, and .gitignore (excludes
   .superpowers/ companion sessions). Preview lives under the ignored
   .superpowers/brainstorm/10754-1795726623/content/reader-and-practice.html.
 - Publisher source for R17:
@@ -99,7 +123,8 @@ and product verification remain pending.
 - No dependencies installed, product code written, or product checks run.
 - Preview checks: Node JavaScript syntax check and authenticated localhost
   HTTP fetch passed; user reviewed and accepted the layout.
-- Next: user reviews the design and explicitly proposed defaults. If approved,
+- Next: user reviews the corrected design and its proposed policy defaults
+  for overall approval. If approved,
   invoke superpowers:writing-plans before any product implementation. No
   product code or dependencies yet. Full-book LLM feasibility and native
   platform evidence remain pending implementation/acceptance work.

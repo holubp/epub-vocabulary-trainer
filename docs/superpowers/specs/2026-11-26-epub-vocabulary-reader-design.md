@@ -2,16 +2,17 @@
 
 Date: 2026-11-26
 
-Status: builder-reviewed draft, awaiting user approval. Product implementation and
-implementation planning have not started. The requirement IDs refer to
+Status: corrected draft cleared by Astra/high review, awaiting user approval.
+Product implementation and implementation planning have not started. The requirement IDs refer to
 `../requirements-ledger.md`.
 
-The initial independent builder check and the focused follow-up after the
-multilingual, grading, and text-correction clarifications both reported
-"nothing important left" before implementation planning. The user resolved the
-six questions about grading, noun targets, known entries, contextual prompts,
-table scope, and text-file corrections. These are design decisions/checks,
-not implementation evidence; overall design approval is still pending.
+Earlier builder checks reported no planning questions. The user's subsequent
+Astra/high audit identified contract flaws that those checks missed. After
+corrections and focused follow-ups, Astra confirmed no blocking design findings
+remain. Its findings and correction/re-review evidence are recorded in
+`../reviews/2026-11-26-astra-design-audit.md`. The user resolved the six questions
+about grading, noun targets, known entries, contextual prompts, table scope,
+and text-file corrections. Overall design approval is still pending.
 
 ## Intent and success
 
@@ -129,6 +130,10 @@ user approves this document.
   has received the same audit.
 - Distinguish unreviewed, known, and to-practise entries. Track practice by entry
   and direction. Detailed behaviour is specified below.
+- Audit-driven proposals are explicit below: retaining index generations,
+  progress reconciliation/reset policy, separately savable fused components,
+  and the exact retry/concurrency scheduling policy. They preserve the confirmed
+  requirements but have not been individually chosen by the user.
 
 ## Components and stored artifacts
 
@@ -161,33 +166,102 @@ construct. SQLite provides indexed lookups without loading every occurrence
 and every table into browser memory. The server queries one chapter/entry at
 a time. The browser does not download the entire novel's annotation database.
 
-An annotation reimport cannot silently move or lose progress. Stable semantic
-keys identify practice entries using language, lemma/phrase, part of speech,
-and an explicit sense key within the book. Where those identities change,
-ingestion reports the mismatch and keeps the previous working index and
-progress usable until resolved. Automatic guesswork about changed senses is
-not an acceptable migration.
+### Study identity, index generations, and corrections
+
+Keep source identity, entry identity, and learning content separate:
+
+- Source identity is the original EPUB hash plus extraction-contract version.
+- A study namespace adds annotation lineage and the configured source/base
+  language pair. Changing either language never reuses another pair's progress.
+- Stable entry IDs identify a sense or phrase within that lineage. Dictionary
+  spelling, glosses, and numeric record positions are not identity algorithms.
+  IDs are retained across corrections; sense splits/merges are explicit changes.
+- Each direction has a learning-content fingerprint over its sense definition,
+  prompt meaning, accepted answer(s), article/gender response contract, and
+  normalization policy. An answer or meaning change must change the fingerprint.
+  A separate prompt revision identifies the exact cue/context/mask presentation.
+  Explanation prose and table formatting alone do not change learning content.
+- An index generation is an immutable, content-addressed compilation of one
+  complete annotation revision, including these identity/fingerprint records.
+
+Ingest does not know all progress databases a user might later supply with `-u`
+and must not claim to migrate them. It validates annotations and produces an
+index generation. Before replacing a named index path, all servers using that
+path/generation must be stopped; cross-process coordination enforces this.
+Explicit replacement retains the previous generation under its printed revision
+path before promoting the new one. Failure leaves the previous generation
+usable. Reimport never overwrites or deletes a progress database.
+
+Every `serve` invocation checks its actual progress file against the generation,
+including files outside the default location. If namespace, entry identities,
+and learning fingerprints agree, prior progress remains usable. Compatible
+presentation-only changes may update the index binding without altering recall
+history. Otherwise startup produces a compatibility report and does not open a
+practice session against mismatched progress. It prints the retained old index
+path so the old working combination can still be used.
+
+**Proposed resolution policy:** a `reconcile` command takes the old index, new
+index, and actual progress file, and writes a new progress file. Inputs remain
+unchanged and all affected servers must be stopped. A preview report is the
+default; writing requires an explicit output path and acceptance of its reported
+learning resets. For unchanged identities with changed learning content, retain
+selection state and immutable history but reset the affected direction's streak
+and due state. Known entries remain Known and excluded. Preserve unaffected
+schedules. Historical answers retain their original fingerprint and are never
+rewritten to look as if they answered the corrected content.
+
+Identity changes require an explicit text mapping: old/new IDs, split/merge
+relationships, and a user-chosen selection state for each resulting entry.
+Reset schedules for identity-changed entries; retain historical events under
+their old IDs with the mapping as provenance. No semantic match, Known-state
+inheritance for a split, or mastery transfer is guessed. A different language
+pair or source/extraction identity requires a new study namespace/progress file,
+not cross-language/source migration. A lineage change requires explicit mapping
+for every carried entry; equal-looking IDs in unrelated lineages are not matches.
+Without a valid mapping/acceptance, retain the old usable combination; the user
+can explicitly start a fresh progress file instead. This correction policy is
+a controller proposal for overall approval, not a previously approved reset rule.
 
 ## EPUB extraction and stable locations
 
-Read the container's package metadata, reading-order spine, navigation, content
-documents, and required local resources. EPUB 3 navigation and EPUB 2 NCX are
-supported. Map navigation targets into reading order; chapter ranges follow
-the finest usable navigable divisions, including divisions within a content
-document. When navigation provides no usable divisions, fall back to reading-
-order documents with explicit generated chapter labels. Report that fallback.
+Read package metadata, spine, EPUB 3 navigation or EPUB 2 NCX, content documents,
+and required local resources. Preserve the navigation tree separately from a
+complete, nonoverlapping partition used for chapter ownership:
 
-Use the same versioned extraction/tokenization code for preparation, ingestion,
-and serving. The preparation manifest includes the EPUB's SHA-256, extraction
-version, source/base languages, document order and hashes, chapter ranges, and
-the expected token inventory. Serving a mismatched EPUB/index fails before the
-reader opens. A changed EPUB is a different source identity even if the title
-is identical.
+1. Establish primary reading order from spine documents marked as linear.
+   Resolve valid navigation targets to exact source positions, sort by reading
+   order, and collapse duplicate targets without discarding their UI labels.
+2. Each distinct navigable start introduces a chapter range ending at the next
+   start. Text before the first target gets a front-matter range. A parent
+   introduction before its first child gets its own labelled range; nested
+   navigation must not duplicate the child's source text into a parent range.
+3. If no usable navigation exists, use reading-order document ranges and report
+   generated labels. Empty/invalid targets produce diagnostics, not text loss.
+4. Auxiliary spine documents and readable manifest documents outside the primary
+   sequence appear in supplementary ranges. This includes separately stored
+   footnotes. Navigation-only documents are navigation, not duplicated prose.
+   Every included text block, including otherwise unreferenced readable content,
+   has exactly one owning range; required unsupported content is diagnosed.
 
-Assign source document, block, and token identifiers deterministically. Tokens
-have source ranges and chapter membership. Offsets use Python Unicode code
-points; the server emits token identifiers into the rendered HTML, so browser
-UTF-16 indexing is not used as a second definition of source location.
+Thus every included source position has one owner, without gaps or overlapping
+ownership. Each footnote/reference can additionally associate its supplementary
+text with the chapter(s) linking to it for study. This association is not a
+second copy of the source: chapter vocabulary includes referenced note entries,
+and whole-book practice deduplicates the union by entry ID. A supplementary
+range remains directly navigable, with backlinks and reading-position return.
+
+Use the same versioned extraction code for preparation, ingestion, and serving.
+The preparation manifest contains the EPUB's SHA-256, extraction and segmentation
+contract versions, source/base languages, ordered canonical blocks/hashes,
+chapter ranges, and exact text lengths. It does not freeze a whitespace-derived
+lexical-word inventory. Serving a mismatched EPUB/index fails before the reader
+opens. A changed EPUB is a different source even if the title is identical.
+
+Assign source document/block identifiers deterministically. Surface units are
+identified by validated block/range anchors from the response segmentation.
+Offsets are half-open Python Unicode code-point ranges over canonical text.
+The server emits the accepted unit IDs into HTML; browser UTF-16 offsets do not
+become a second source-location system.
 
 Extract logical words across inline markup. For example, emphasis inside a word
 must not create two vocabulary entries. Preserve a mapping back to each original
@@ -196,23 +270,40 @@ entity decoding, soft-hyphen, apostrophe, and internal-hyphen rules in the
 versioned format and test them. Use NFC for canonical linguistic comparisons,
 with mapping to original displayed text; do not silently rewrite the prose.
 
-All lexical tokens, including articles, conjunctions, pronouns, prepositions,
-proper names, and lexicalized numbers, receive a primary analysis. Punctuation
-and purely structural whitespace are not independent vocabulary words. Mixed
-languages are recorded explicitly, not assumed to be German because of the
-book's main language. Tokenization must not assume every language separates
-words with spaces. Use a language-aware segmentation interface with source
-range mapping; additional segmentation strategies can be supplied without
-changing the reader/index model. Diagnose an unavailable strategy rather than
-silently claiming incorrect word boundaries. Text, language tags, and source
-locations must support Unicode scripts and combining marks, and the UI must
-respect the direction of displayed text.
+### General multilingual segmentation path
+
+The LLM task supplies segmentation as declarative source spans for every block,
+including languages without spaces and mixed-language passages. The ordered
+surface-unit ranges partition the canonical block exactly into lexical units,
+punctuation/symbols, and whitespace. Endpoints must respect grapheme boundaries;
+classifications cannot hide letters/numbers as punctuation or discard content.
+Whitespace/punctuation is not an independent practice word. Every lexical unit,
+including function words and proper names, has coverage as described below.
+
+Optional language profiles supply versioned segmentation suggestions, grammatical
+feature/cell inventories, and article/gender response conventions. Preparation
+selects the most specific configured language-tag profile or the general
+span-based path, records the choice/version, and packages it. Missing a built-in
+profile does not reject a language or force space/per-character word boundaries.
+The LLM supplies that language's segmentation and nonexecutable grammatical
+inventory in the general path, validated under the application's trusted generic
+schema. German's accepted inventory remains a required pilot profile. Profiles
+and inventories are data, never supplied Python or replacement JSON schemas.
+
+Language tags can be attached to surface units/components for code switching.
+Exact source matching and coverage are deterministic checks; the linguistic
+correctness of word boundaries and grammar inventories needs linguistic review.
+Do not claim that Unicode default boundaries prove correct word segmentation
+for every language. Require a real no-space-language segmentation/lookup fixture,
+not only Unicode storage tests. Unicode scripts, combining marks, and text
+direction must round-trip without core-language allowlists.
 
 Render a safe structured subset of the source with local image/resource
 references and application styling. Preserve supported text and structure.
-HTML cleaning and token wrapping must not corrupt emphasis, links, footnotes,
-or source ranges. Chapter token counts and rendered text must agree with the
-canonical extraction. Local chapter rendering is deterministic, not LLM output.
+HTML cleaning and surface-unit wrapping must not corrupt emphasis, links,
+footnotes, or source ranges. Accepted segmentation is used for hit testing;
+rendered prose must exactly agree with the canonical extraction/source mapping.
+Local chapter rendering is deterministic, not LLM-generated replacement prose.
 
 ## Linguistic model and sharing
 
@@ -225,26 +316,42 @@ relationships and invariants are the contract.
 | Lexeme | Language, dictionary form, part of speech, gender/other lexical properties where applicable, and shared paradigm reference or explicit not-applicable reason. Homographs with different grammatical identities stay distinct. |
 | Sense | A particular contextual meaning of a lexeme, base-language gloss/translation, stable per-book sense key, and canonical practice targets. Several occurrences can share a sense. |
 | Paradigm | One grammatical table with labelled rows/features/forms, principal/irregular forms, alternatives or unavailable cells where applicable. Several senses/occurrences reference the same table. |
-| Primary analysis | Exact ordered token IDs for one lexical use, lexeme/sense references, grammatical features, a base-language explanation of the sentence form, and per-component roles for disconnected constructions. |
+| Surface unit | A validated source block/range, exact surface text, lexical/punctuation/whitespace classification, and language where needed. It is a source/hit-test unit, not necessarily one lexeme. |
+| Coverage group | One or more exact ordered lexical surface-unit IDs, with one or more component analyses. Each lexical surface unit belongs to exactly one group. |
+| Component analysis | A lexical interpretation within a coverage group: stable component ID, lexeme/sense references, grammatical features, contextual explanation, and surface roles. Subranges are used only when linguistically/source-valid; fused components can share the full surface without fictitious substrings. |
 | Phrase | Dictionary form of an expression, sense/translation and practice target, and lexical components where useful. It is independently savable. |
-| Phrase occurrence | Exact ordered token IDs and relevant primary-analysis references for that expression in its passage. Its components can be nonadjacent and can overlap other phrase annotations. |
+| Phrase occurrence | Exact ordered source references and component-analysis references for that expression. Components can be nonadjacent and overlap other phrase annotations. |
+| Practice bundle | An entry/direction's response contract, canonical answer data, learner-visible prompt/cue data, context reference, explicit mask ranges, disambiguation information, and learning/prompt fingerprints. Answer and pre-answer display fields are separate. |
 
-Every lexical token belongs to exactly one primary lexical analysis. Secondary
-phrase memberships may overlap it. Ordinarily a primary analysis contains one
-token; `baut ... auf` is a multi-token primary analysis for `aufbauen`, with
-finite-verb and separable-particle component roles. Selecting either component
-opens that contextual verb explanation and highlights both. A particle is not
-misrepresented as an unrelated preposition just to produce an individual card.
+Every lexical surface unit belongs to exactly one coverage group, and every
+group has complete component analyses. Most groups have one surface and one
+component. `baut ... auf` has two nonadjacent surfaces and one component for
+`aufbauen`, with finite-verb and separable-particle roles. Selecting either
+surface opens that verb's contextual explanation and highlights both. The
+particle is not an unrelated preposition card.
 
-Larger idioms can include that verb and other words. The explanation exposes
-the relevant word/lexeme and each phrase as separate sections with separate save
+The reverse relationship is also valid: a fused surface such as German `zum`
+expresses components of `zu` and an inflected article. One group owns the surface
+and supplies both component analyses/paradigm references. Exact orthographic
+substrings are not invented for components that cannot be separated that way.
+French contractions and clitic-bearing forms use the same representation.
+Selecting the surface shows the combined explanation and identifiable components.
+**Proposed save behaviour:** each meaningful lexical component can be saved
+separately; a contraction as a whole is a separate card only if an explicit
+word/phrase entry defines its learning target. This extends the existing
+separate-save interaction; it is not permission to replace targets with synonyms.
+
+Larger idioms can include that verb and other words. Secondary phrase memberships
+may overlap groups. The explanation exposes the relevant components/lexemes and
+each phrase as separate sections with separate save
 actions. Saving one does not save the others, and knowing a word does not mark
 an entire phrase known. Repeated saves are idempotent.
 
-A word with different meanings has different sense entries. A repeated use of
-the same meaning has one card in the book, with references to all its chapters
-and example passages. A chapter vocabulary list includes a shared entry if it
-occurs in that chapter, without duplicating its knowledge/history.
+A word with different meanings has different sense entries. Repeated use of
+one meaning has one card in the book's language-pair/lineage namespace, with
+references to its owning/study-associated chapters and example passages. A
+chapter list includes it through either an owned occurrence or an explicit
+footnote study association, without duplicating knowledge/history.
 
 Store each grammatical paradigm once. Lexemes/analyses refer to it by ID;
 occurrence records never embed full tables. Ingestion interns equivalent
@@ -294,11 +401,14 @@ The preparation package contains:
 
 - A top-level task instruction with source/base language, whole-book completion
   requirements, available files, and precise run/return commands.
-- The immutable source manifest and canonical book text/token inventory, with
-  chapter boundaries and sufficient surrounding context for linguistic work.
+- The immutable source manifest and complete canonical block text/ranges, with
+  chapter ownership, language/profile metadata, and sufficient context for
+  linguistic work. Candidate segmentation can be included as suggestions;
+  the general path can refine it against immutable source coordinates.
 - Human-readable format specification, versioned JSON Schema Draft 7 files,
   expected file inventory, and small valid/invalid examples, including a
-  separable verb, an idiom, and an irregular form.
+  separable verb, a fused contraction, a no-space-language passage, an idiom,
+  an irregular form, and direction-specific practice cues/masks.
 - A standalone validation command with its project-generated schema validators
   and semantic checks, executable using standard Python in the LLM environment.
   It takes the returned package and preparation manifest as explicit inputs.
@@ -306,38 +416,52 @@ The preparation package contains:
   full-inventory validation and counts for all chapters, not an LLM assertion
   that the book is complete.
 
-The response package contains a manifest plus JSON/JSON Lines for lexemes,
-senses, paradigms, primary analyses, phrases, and phrase occurrences. Large
+The response contains a manifest plus JSON/JSON Lines for surface segmentation,
+coverage groups/component analyses, lexemes, senses, paradigms, phrases/phrase
+occurrences, practice bundles, and nonexecutable language inventories. Large
 record streams use JSON Lines for bounded-memory validation. The manifest binds
 the result to the source hash/extraction version and records counts, language
-pair, format version, and preparation provenance. Provenance may report the
-user-chosen model/environment, without embedding credentials.
+pair, annotation lineage, format version, and preparation provenance. The initial
+package establishes lineage, retained in corrections. A new unrelated preparation
+has a new lineage unless an explicitly supplied prior annotation set establishes
+continuity; there is no automatic cross-run sense matching. Provenance may name
+the user-chosen model/environment without embedding credentials.
 
 Corrections do not require editing SQLite or repeating whole-book LLM analysis.
 The user extracts the response if necessary, edits its text annotation records,
 then validates and ingests that directory to rebuild the compiled index.
-Keep source IDs and source identity intact. Validation derives/checks record
-counts and reports any changed entry identities that need progress migration.
+Keep source document/block IDs and source identity intact. Segmentation changes
+must still match exact source ranges; their derived surface IDs may change.
+Validation derives/checks record counts, learning fingerprints, and changed
+entry identities. Index generation and progress reconciliation follow the
+separate contracts above, including for a nondefault progress file.
 Document this workflow with an example translation or grammatical-form fix.
 The text files remain authoritative after successful ingestion.
 
 Instructions require contextually chosen senses and detection of expressions
-and split constructions. Bulk filling every token with a generic dictionary
+and split constructions. Bulk filling every word with a generic dictionary
 translation, placeholder grammar, or an unanalysed status does not meet the
 task. Tools can perform deterministic extraction and data assembly; the task
 still requires linguistic analysis. The model must not replace book text,
-invent source IDs, ignore function words, or finish after selected chapters.
+invent document/block locations, ignore function words, use an unrelated schema
+as its authority, or finish after selected chapters.
 
-Prepare reports actual content size, token/word counts, chapter counts, and
-estimated artifact overhead. An exact provider context/output estimate is
+Prepare reports actual content size, code-point/block/chapter counts, and
+estimated artifact overhead. Pre-analysis lexical word counts are labelled
+estimates; exact accepted surface/component counts are reported after validation.
+An exact provider context/output estimate is
 reported only if that provider's tokenizer/limits are supplied and verified;
 otherwise it is labelled unknown. There is no promised universal model
 compatibility or automatic switch to another provider/account/API.
 
-Feasibility at the pilot scale is an explicit validation gate. Tool-written
+Feasibility at the pilot scale is an early implementation gate, before building
+the full reader/training feature set. First establish the minimal preparation,
+interchange, and validator path needed for an actual novel-sized one-job trial.
+Tool-written
 files remove the need to print all output in chat, but do not establish that a
 chosen LLM can analyse a full novel accurately in one job. Test that workflow
-with a suitable actual novel before claiming the pilot complete. If the chosen
+with a suitable actual novel before committing to the remaining implementation,
+and retain it as final pilot acceptance evidence. If the chosen
 environment cannot finish it, retain the diagnostic evidence and report the
 blocker; do not silently substitute a chapter workflow.
 
@@ -357,35 +481,49 @@ Validation covers, in order:
 2. Strict record schemas: types, required fields, enums, nonempty content, ID
    uniqueness, and absence of unexpected fields. Disable schema default
    insertion; incomplete records must not be repaired by invented defaults.
-3. Source identity, languages, extraction version, full document/token
-   inventory, and exact surface/range matches against a fresh EPUB extraction.
+3. Source identity, language pair/lineage and contract versions, full canonical
+   block inventory, and exact surface/range matches against fresh extraction.
+   Surface segmentation partitions every block without overlaps/gaps or hidden
+   lexical content; chapter ownership partitions included source content too.
 4. Referential integrity and semantic structure: all referenced entries/tables
-   exist, all lexical tokens have exactly one primary analysis, no extra source
-   tokens appear, disconnected group roles and ordering are valid, and all
-   required paradigm cells exist or have an applicable unavailable reason.
+   exist, each lexical surface unit belongs to one coverage group with complete
+   component analyses, and fused/disconnected relationships refer only to valid
+   source anchors. Required paradigm cells follow the applicable trusted pilot
+   profile or the generic-schema-validated language inventory; unavailable cells
+   require applicable reasons. A supplied inventory is not proof of linguistic
+   completeness for an unaudited language.
 5. Chapter/entry memberships, book-wide deduplication, stored practice targets,
    and completion counts derived from records rather than trusted manifests.
    Ensure a practice target belongs to its actual book entry; additional
-   synonym targets are not automatically accepted.
+   synonym targets are not automatically accepted. Validate both direction
+   bundles, their context/mask references and visible-prompt collision rules;
+   recompute learning/prompt fingerprints rather than trust supplied hashes.
 
 Errors identify file, record/JSON path, source chapter/token when available,
-and expected versus actual values. Return a nonzero status and optional report.
+and expected versus actual values. Directory and ZIP inputs are snapshotted for
+validation/compilation; changed inputs cannot promote a mixture of revisions.
+Return a nonzero status and optional report.
 No incomplete or invalid book is made available for normal reading.
 
 Structural and source validation cannot prove that every translation, grammar
-analysis, or phrase detection is linguistically correct. Separate linguistic
+analysis, segmentation, prompt disambiguation, or phrase detection is
+linguistically correct. Separate linguistic
 fixtures and a recorded pilot audit establish that evidence; do not label
 schema validation as language correctness. Explicit placeholders and missing
 analyses fail validation, while subtle linguistic errors need linguistic review.
 
-Ingest validates everything before promoting a new index. Build into a temporary
-file on the destination filesystem, enforce database foreign keys and content
-invariants, close/sync it, then publish atomically. Failure keeps the existing
-working files intact. The original EPUB and progress file are never overwritten
-as a side effect. Existing output replacement requires an explicit CLI option.
+Ingest validates everything before promoting an index generation. Build into a
+temporary file on the destination filesystem, enforce database foreign keys and
+content invariants, close/sync it, then publish atomically. Existing output
+replacement requires an explicit option, stopped-server coordination, and a
+retained previous generation. Failure leaves old files usable. The original EPUB
+and every progress file remain untouched. The completion report states which
+generation was created and that existing progress is checked/reconciled on use;
+it must not claim compatibility with unseen `-u` files.
 
-Serve checks the compiled index version/integrity and source identity before
-accepting a browser session. It does not execute database extensions, HTML,
+Serve checks index integrity, source identity, and actual progress compatibility
+before accepting a browser session, then pins that immutable index generation
+for its lifetime. It does not execute database extensions, HTML,
 schemas, or code supplied by the annotation package. A missing record at runtime
 is an actionable index error, with no fabricated translation or network lookup.
 
@@ -460,11 +598,20 @@ Practice has explicit scope, direction, mode, and pool controls:
 - Direction: source-to-base or base-to-source (DE-CZ or CZ-DE in the pilot).
 - Mode: random or adaptive.
 
-Known entries are excluded from the two pools until the user marks them to
-practise again. Successful practice alone does not silently set the explicit
-Known selection state. Entries with reliable recall stay in the adaptive pool
-and return occasionally. If an unreviewed entry is attempted, it becomes
-To practise so that its subsequent history is retained in the saved pool.
+Known entries are excluded from both pools until explicitly selected again.
+Recheck eligibility when issuing a card and when accepting its answer. Marking
+Known increments an explicit-selection revision and invalidates queued/displayed
+cards for that entry in every session/direction. A stale submission is retained
+only as cancelled evidence, gives no success/failure or scheduling change, and
+the UI moves to another eligible card. Answering never reverses a Known choice.
+
+An accepted first attempt on an Unreviewed entry changes it to To practise in
+the same transaction, only if no intervening explicit selection occurred. That
+automatic transition is distinguished from an explicit-selection revision.
+If an answer commits before a Known action, the later action wins; if Known
+commits first, the answer is cancelled. Successful practice never silently marks
+Known. Reliably learned To-practise entries remain eligible for occasional
+adaptive review. Repeated explicit save/mark requests are idempotent.
 
 Selection state is shared across chapters of this book; chapter filtering
 changes which entries appear, not the identity of the entry. Direction-specific
@@ -472,11 +619,14 @@ recall history remains separate. New books begin independently.
 
 ## Typed answers, feedback, and scheduling
 
-Each card specifies the target language and whether it expects a verb infinitive,
-noun dictionary form with article/gender, or complete phrase. Use the original
-word/phrase sense from the book. For verbs, a stored infinitive is an accepted
-canonical answer; inflected production is not required as a hidden test of
-conjugation.
+Each card specifies the target language and a language-appropriate canonical
+response contract for its original book word/phrase sense. Adjectives, adverbs,
+articles, pronouns, conjunctions, and other parts of speech use their stored
+dictionary/lexical targets. Verb infinitives, noun article/gender, and complete
+phrases are specializations of that general contract, not an exhaustive list
+of trainable categories. A stored verb infinitive is accepted where the language
+has one; otherwise use its appropriate canonical verb form without inventing
+an infinitive. Inflected production is not a hidden conjugation test.
 
 Accepted checking rule: normalize NFC, trim outer whitespace, and collapse
 repeated internal whitespace. Preserve case, accents, umlauts, and the distinction
@@ -486,52 +636,102 @@ Noun practice includes article/gender according to the target language. German
 noun production requires the correctly gendered article plus dictionary noun,
 for example `der Wald`; a bare `Wald` is incomplete. A wrong or missing required
 article is incorrect. Where the language has grammatical gender but no articles,
-the language profile supplies an explicit labelled gender response alongside
-the typed noun. Languages without grammatical gender do not invent one.
+the validated profile or general-path language inventory supplies an explicit
+labelled gender response alongside the typed noun. Those same conventions cover
+articles that do not uniquely express the required gender. Languages without
+grammatical gender do not invent one.
 Prompts, stored answer targets, feedback, and scheduling cover the whole noun
 answer; feedback shows the dictionary form and relevant article/gender.
 
-In source-to-base practice, the prompt is the source-language entry and the
-target is its canonical base-language translation from the index. In
-base-to-source practice, the prompt is that base-language translation and the
-target is the book's source-language entry, with infinitives accepted where
-applicable. Labels and answer-field language metadata come from the configured
-pair. DE-CZ and CZ-DE are examples of these directions in the pilot, not fixed
-practice modes. Word forms, articles, and capitalization behaviour must follow
-the entry's language rather than universally applying German rules.
-Ambiguous prompts show the base-language contextual gloss and book/chapter cue;
-offer the source sentence with the target and all linked components blanked.
-Do not require the learner to guess which of several identical prompts was
-selected, or expose the target through an unblanked separable particle. For noun
-production, mask the target article and explicit target-gender labels as well.
+### Direction-specific prompts and disambiguation
+
+Labels, response conventions, and answer-field language metadata come from the
+configured pair; DE-CZ/CZ-DE are pilot examples, not fixed modes. Each entry has
+separate direction bundles with response/answer data kept apart from pre-answer
+display data. The server sends learner-visible fields only until submission or
+explicit reveal; it never includes a hidden answer as a tooltip/grammar section.
+
+- **Source-to-base:** show the book's source word/phrase and its source-language
+  passage. A source-language sense cue may clarify ambiguity. Do not show its
+  base-language gloss, translation, or target gender before the answer. The
+  expected response is the stored base-language target with required gender
+  information. An unmasked source word is intentional recognition input.
+- **Base-to-source:** show the canonical base-language translation and a
+  base-language distinguishing cue. An optional source cloze provides context.
+  Its explicit mask spans cover all target source components, including split
+  particles and required articles even when adjectives intervene. A component
+  inside a fused surface masks the whole relevant surface if it has no valid
+  independent substring. Do not expose the target lemma, its gender labels,
+  or a second unmasked occurrence in the displayed context.
+
+Context references and mask spans are part of the stored practice bundle, not
+inferred later from an adjacent noun token or substring replacement. Bundles
+reference the relevant component/phrase occurrence and article components
+explicitly, so lexical decomposition and masking agree. A different context can
+be selected only with its own validated mask/visibility information.
+
+Preparation must provide distinguishing cues for targets sharing a translation.
+Different expected answers may not have identical learner-visible prompt
+signatures after masking; reject such collisions until corrected. A chapter
+label alone is not a semantic distinction. Linguistic review also checks cues
+that differ textually yet leave interchangeable source words unresolved; expand
+context or provide a meaningful cue while retaining the exact book target.
+Known unresolved ambiguities are validation/review failures, not permission to
+accept synonyms, count an arbitrary response wrong, or silently omit the card.
+Structural collision/masking checks do not prove all semantic ambiguity absent.
 
 Check locally on submit. A wrong answer shows the expected target and retains
-the attempt as incorrect. Revealing/skipping is not a successful recall. Only
-the first submitted result for an attempt affects scheduling, and retries of
-the same request do not create extra successes. Device speech-to-text writes
-ordinary text into the same input and follows the same checking rules.
+the incorrect result; revealing/skipping is not a successful recall. A card
+captures namespace, entry/direction, learning fingerprint, prompt revision,
+explicit-selection revision, and per-entry/direction result revision. The first
+submission is accepted only if these still match current state. Otherwise it
+is cancelled, not scored as wrong. Duplicate requests return the same outcome.
+Distinct concurrent attempts against one revision cannot both advance learning:
+acceptance and result-revision increment occur in one serialized transaction.
+Different directions have separate result revisions. Speech-to-text writes
+ordinary text into this same checked input.
 
 Random mode shuffles eligible entries without replacement in a round, then
-starts a new shuffled round while entries remain. Correct and incorrect results
-are recorded even in random mode, so future adaptive sessions can use them.
+starts another shuffled round. Recheck current selection before issuing each
+queued card. Accepted random results use the same scheduling transition as
+adaptive results; rapid repeats cannot manufacture a successful review streak.
 
 Proposed initial adaptive algorithm is intentionally explicit and testable:
 
-- State per entry/direction includes successful streak, last result, and next
-  due time, with immutable attempt events as evidence.
+- State per entry/direction includes learning fingerprint, successful streak,
+  last result, next due time, result revision, and any pending error-retry state.
+  Immutable events record attempt origin, target revision, and accepted/cancelled
+  status. A cancelled/stale attempt never changes the schedule.
 - Correct streak intervals: 10 minutes, 1 day, 3 days, 7 days, 14 days, then 30
   days; further consecutive successes keep the 30-day interval.
-- Incorrect or revealed/skipped answers reset the streak and schedule retry
-  after 2 minutes. They are eligible after two intervening cards if no due cards
-  remain, so a short session can still revisit a mistake.
-- Select due entries in ascending due-time order with shuffled ties; unreviewed
-  entries have no successful history and are eligible immediately. Do not show
-  the previous entry again while another eligible entry exists.
-- When nothing is due, show that state and offer an explicit extra-practice
-  round over the eligible pool. Extra practice samples entries with inverse
-  interval weights, so reliable words are less frequent, with a positive weight
-  for every eligible entry. An early correct answer does not advance a streak
-  or postpone its existing due time; an early error still resets it.
+- One shared transition applies in every mode. On accepted submission, a correct
+  answer advances the streak and sets its interval only if the entry is new for
+  this learning revision, is due at submission time, or has an authorized
+  within-session error retry. An early correct random/extra answer records recall
+  but leaves streak/due time unchanged. All accepted results increment the result
+  revision even when the interval does not change.
+- Any accepted incorrect/revealed/skipped answer resets streak to zero and due
+  time to two minutes later. It also opens a within-session retry ticket. The
+  ticket is bound to its session/direction and result revision. It can authorize
+  one early retry after accepted completion of cards for
+  up to two distinct other eligible entries (two when available, one in a
+  two-entry pool). With no other entry, wait until due or explicitly choose
+  extra practice; there is no automatic immediate loop. Cancelled cards do not
+  count as intervening completions. Any accepted result closes the old ticket;
+  an unsuccessful one creates a new ticket. Cancellation changes no ticket.
+  Consuming/replacing a retry ticket is atomic.
+- Adaptive selection considers due reviews and authorized error retries as the
+  review pool, and never-reviewed entries as a separate new pool. When both
+  exist, interleave at most two review cards before one new card; use ascending
+  due time with shuffled ties among reviews and shuffled new entries. This
+  prevents a whole book of new entries from starving retries, or vice versa.
+  Avoid an immediate repeat while another eligible entry exists.
+- Only when no due review, authorized retry, or new entry is available, show
+  the next due time and offer explicit extra practice. Extra practice uses
+  positive inverse-interval weights over eligible entries, so reliable words
+  appear less often. It follows the same shared result transition, including
+  early-success protection. An empty pool offers vocabulary selection; a
+  single-entry pool never waits for nonexistent intervening cards.
 - Use an injectable clock/random source in tests and UTC timestamps in storage.
   Never claim a cognitive/scientific efficacy beyond the observed behaviour.
 
@@ -542,13 +742,29 @@ direction selection, typed answers, or the decreasing frequency requirement.
 ## Persistence and local server
 
 Use separate read-only annotation and mutable progress databases. Progress
-includes book fingerprint, stable entry keys, knowledge state, source reading
-location, practice sessions/attempt IDs, results, and per-direction schedules.
-State changes are transactions. Duplicate save/answer requests are idempotent;
-concurrent tabs must not lose updates or score one attempt twice. Choose a
-SQLite locking mode compatible with Android shared storage and Cygwin; do not
-assume a particular filesystem supports WAL/shared-memory behaviour. Document
-the chosen database location and how to back it up with the server stopped.
+includes source/namespace identities, stable entry keys, learning fingerprints,
+knowledge and explicit-selection revisions, source reading location, attempt
+IDs/revisions, immutable results, and direction-specific schedules. Validate
+foreign keys and revisions within each state-changing transaction. Duplicate
+requests are idempotent; stale distinct attempts cannot advance the same result
+revision twice. Current selection is authoritative even in active sessions.
+
+Default mutable progress to a platform application-data directory, not beside
+an EPUB/index that may be on Android shared storage. Use a stable per-source,
+language-pair, and lineage path; print the actual path at startup. Android/Termux
+uses its private application filesystem; Linux/Cygwin use the user's application
+data directory; native Windows uses local application data. `-u` can select
+another location with verified locking/durability support. Diagnose unsupported
+locations and explain how to use a supported one rather than assuming a journal
+setting repairs filesystem locking. Portability tests must record the actual
+filesystem, locking/concurrency behaviour, and journal mode. No shared-storage
+support is claimed without that evidence. Immutable source/index files can stay
+in the user's book location under the index-generation contract.
+
+One server process owns a given progress file at a time; multiple tabs use that
+process. Reconcile/backup/index replacement requires affected servers stopped
+and cross-process coordination, not a stale-PID assumption. Document a clean
+closed-server backup/copy of the progress file and retained index generation.
 
 The server binds to a loopback address and prints the full local browser URL.
 One process opens one book/index pair. Another book can be opened by another
@@ -570,7 +786,8 @@ design. No product deployment or publication is requested.
 ## Python commands and diagnostics
 
 Proposed public entry point: `python -m epub_vocab`, with `prepare`, `validate`,
-`ingest`, and `serve` subcommands. This is a naming proposal; it implements the
+`ingest`, `reconcile`, and `serve` subcommands. This is a naming proposal; it
+implements the
 separate user-facing tasks without requiring platform-specific launch scripts.
 Every public option, including any added later, has a short and long form.
 Common options work at the root and subcommand level.
@@ -584,10 +801,13 @@ Common options work at the root and subcommand level.
 | `-b`, `--book` | Input original EPUB. |
 | `-s`, `--source-language` | Preparation source language; use EPUB metadata when unambiguous, otherwise require a value. |
 | `-t`, `--base-language` | Preparation base language, such as `cs`. |
-| `-o`, `--output` | Preparation ZIP, ingestion index, or optional validation report according to command. |
+| `-o`, `--output` | Preparation ZIP, ingestion index, optional validation report, or new reconciled progress file according to command. |
 | `-r`, `--response` | Returned LLM response ZIP or editable directory for validation/ingestion. |
-| `-i`, `--index` | Compiled index for validation/serving. |
-| `-u`, `--user-data` | Progress database; defaults to a book-specific sibling file next to the index. |
+| `-i`, `--index` | Compiled index for validation/serving, or old generation for reconciliation. |
+| `-n`, `--new-index` | New generation to reconcile against. |
+| `-u`, `--user-data` | Actual progress database; serve defaults to a namespace-specific application-data path. |
+| `-m`, `--mapping` | Optional explicit UTF-8 identity-change mapping for reconciliation. |
+| `-a`, `--accept-learning-resets` | Acknowledge the reported reconciliation resets when writing a new progress file. |
 | `-p`, `--port` | Local server port. |
 | `-f`, `--force` | Explicit replacement of an existing generated output, where supported; never a blanket deletion. |
 
@@ -598,13 +818,23 @@ python -m epub_vocab prepare -b Myrk.epub -s de -t cs -o Myrk.llm.zip -v
 # Give the package and its task instructions to the chosen Codex/chat environment.
 python -m epub_vocab validate -b Myrk.epub -r Myrk.response.zip -v
 python -m epub_vocab ingest -b Myrk.epub -r Myrk.response.zip -o Myrk.index.sqlite3 -v
-python -m epub_vocab serve -b Myrk.epub -i Myrk.index.sqlite3 -u Myrk.progress.sqlite3 -p 8765 -v
+python -m epub_vocab serve -b Myrk.epub -i Myrk.index.sqlite3 -p 8765 -v
+# After a correction, inspect compatibility before explicitly creating new progress:
+python -m epub_vocab reconcile -i Myrk.previous.index.sqlite3 -n Myrk.index.sqlite3 -u Myrk.progress.sqlite3 -v
+python -m epub_vocab reconcile -i Myrk.previous.index.sqlite3 -n Myrk.index.sqlite3 -u Myrk.progress.sqlite3 -o Myrk.updated.progress.sqlite3 -a -v
 ```
 
 Validate takes exactly one of response or compiled index. Ingest always performs
-validation itself even if validate was run earlier. The package's standalone
+validation itself even if validate was run earlier. Reconcile uses the specified
+old/new generations and actual progress path. Without output/acceptance it only
+reports; writing requires both. It never overwrites an input or existing progress
+output, even with force. Identity splits/merges additionally require the explicit
+mapping; changed language pairs require fresh progress instead. The package's
+standalone
 validation runner also has short/long help, input/output, verbose, and debug
-options. Example paths with spaces are quoted in Windows/Cygwin documentation;
+options. Reconciliation example paths stand for the actual retained generation
+and progress paths printed by the application, on supported filesystems. Example
+paths with spaces are quoted in Windows/Cygwin documentation;
 Python path handling must not depend on shell concatenation.
 
 Normal output gives a concise outcome and relevant path/URL. Verbose shows
@@ -651,8 +881,13 @@ Required automated checks:
 - Deterministic EPUB 2/3 extraction and chapter grouping; inline-split words,
   Unicode/umlauts/combining marks, soft hyphens, punctuation, multilingual tokens,
   internal links, footnotes, image paths, and words inside link/emphasis markup.
+- Chapter ownership has no gaps/overlaps for text before the first target,
+  nested parent introductions, duplicate targets, missing navigation, auxiliary
+  documents, and separate footnotes. A note referenced from multiple chapters
+  has one source owner and explicit study associations, with no duplicate card.
 - Strict schema plus source/coverage/reference/table validation, including
-  missing/extra tokens, wrong-book indexes, duplicate conflicting records,
+  missing/extra spans, invalid segmentation/gaps, wrong-book indexes, duplicate
+  conflicting records,
   truncation, unknown versions, malicious ZIP paths/resources, and full-book
   completeness. Generated validator and local validator agree.
 - A gold-standard small German passage set with Czech annotations covering
@@ -660,6 +895,10 @@ Required automated checks:
   phrases, overlapping expressions, irregular verbs/nouns, ambiguous senses,
   and function words. Expected analyses are reviewed linguistic fixtures, not
   copied mechanically from the implementation under test.
+- Many-to-one split verbs and one-to-many fused words both validate: German
+  contractions, a non-German contraction/clitic example, component grammar and
+  shared tables, exact source rendering, and individual save behaviour. Fused
+  components are not forced into nonexistent substring offsets.
 - At least one additional source/base language pair completes the preparation,
   ingestion, lookup, vocabulary-selection, and both-direction practice flow.
   Its paradigm uses features that demonstrate the generic table model. Verify
@@ -667,19 +906,45 @@ Required automated checks:
   two-language restriction. Add Unicode/non-Latin and right-to-left text/location
   round-trip fixtures; these check representation, not an unaudited claim of
   universal linguistic accuracy or segmentation.
+- A no-space-language passage has reviewed word boundaries, contextual lookup,
+  and complete span coverage through the general path without an installed
+  language-specific segmenter. Include mixed-language spans and combining marks;
+  neither one giant whitespace token nor unconditional per-character splitting
+  satisfies this test.
 - Exactly one stored paradigm for repeated uses, idempotent word/phrase saving,
   per-sense/per-book state, chapter union behaviour, and safe failed reimport.
 - Both directions, canonical/infinitive answer targets, permitted orthographic
   variants, wrong synonyms, case/diacritic errors under the approved grading
   policy, required noun articles/gender, wrong/missing noun articles or gender,
   blank answers, reveals, retries, and ambiguous-prompt/article masking.
+- A non-noun/non-verb word and a canonical verb target in a language without
+  infinitives complete typed practice. Gender-response conventions also work
+  through the general-path inventory without a built-in language profile.
+- Direction-specific prompts never display answer-only translations/glosses
+  before grading; test two source entries sharing a base translation, a noun
+  article separated by adjectives, fused article components, split particles,
+  and repeated target occurrences. Reject identical visible prompts requiring
+  different answers; review semantically unresolved cues separately.
 - Edit an annotation text file, validate the extracted response directory,
   ingest it, and verify the corrected translation/form in the reader without
   another LLM run. ZIP and directory ingestion enforce equivalent validation,
   and failed corrections preserve the previous index and progress.
+- Reimport with a nondefault external progress path, changed language pair,
+  corrected answer/article, changed semantic identity, and presentation-only
+  correction. Verify startup compatibility checks, retained generations,
+  explicit reconciliation to a new file, selective resets with preserved Known
+  state/history, and explicit split/merge mappings. No implicit migration or
+  modification of either input progress file is allowed.
 - Random rounds, adaptive correct/error transitions and decreasing frequency,
   separate direction histories, due/extra practice, empty/single-entry pools,
   and persistence across restarts with deterministic clock/random tests.
+- Shared scheduling transitions cover rapid random/extra successes, authorized
+  error retries, no-due/new/retry precedence, and empty/one/two/three-entry pools.
+  New entries cannot starve reviews, and reviews cannot starve new entries.
+- Distinct two-tab attempts against the same result revision advance it at most
+  once. Known marking before/after answer submission, a displayed/queued stale
+  card, and a stale explicit-selection revision never reinstate an entry or
+  alter its schedule after Known. Different directions remain independent.
 - CLI short/long aliases, help, verbose/debug, exit statuses, spaces/non-ASCII
   paths, port conflicts, read-only locations, transaction failures, and concurrent
   tab/duplicate request handling.
@@ -710,6 +975,10 @@ Required acceptance evidence beyond unit tests:
 - Native Python/CLI checks on Windows, Cygwin, Linux, and Android/Termux, plus
   real desktop and Android browser interaction. Emulated viewport tests do not
   establish real touch, OS speech-to-text, or native platform compatibility.
+- Native storage evidence checks progress defaults and explicit `-u` paths,
+  real locking, transactional interruption/recovery, server/reconcile exclusion,
+  and stopped-server index replacement. An unsupported shared filesystem yields
+  a diagnostic, not a claim that a journal option supplies missing locks.
 - Final review of the entire task delta and one independent completion audit
   for the substantial implementation. No release claim until all mandatory
   evidence exists or the user explicitly approves a changed acceptance scope.
@@ -744,3 +1013,10 @@ the Superpowers writing-plans skill, not product scaffolding or installation.
   Draft 7 support, code generation, and configurable default insertion.
 - [Python http.server](https://docs.python.org/3/library/http.server.html): handler
   and threaded-server facilities; local application controls are our own design.
+- [Universal Dependencies format](https://universaldependencies.org/format.html):
+  surface-token/lexical-component distinction used to check the fused-word model.
+- [Unicode UAX 29](https://unicode.org/reports/tr29/#Conformance): boundary
+  algorithms need appropriate tailoring; language-correct segmentation requires
+  more than assuming default word boundaries.
+- [SQLite locking](https://www.sqlite.org/lockingv3.html#how_to_corrupt_your_database_files):
+  locking/filesystem assumptions require native evidence, not a journal-mode fix.
