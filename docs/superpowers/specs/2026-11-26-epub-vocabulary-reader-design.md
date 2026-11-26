@@ -1,8 +1,10 @@
 # Offline EPUB vocabulary reader and trainer
 
 Date: 2026-11-26
+Revised: 2026-11-27 for compact grammar and two-pass generation/linking.
 
-Status: corrected draft cleared by Astra/high review, awaiting user approval.
+Status: draft updated for compact grammar and two-pass generation; overall
+approval pending. The preceding full-table baseline received Astra/high clearance.
 Product implementation and implementation planning have not started. The requirement IDs refer to
 `../requirements-ledger.md`.
 
@@ -12,7 +14,8 @@ corrections and focused follow-ups, Astra confirmed no blocking design findings
 remain. Its findings and correction/re-review evidence are recorded in
 `../reviews/2026-11-26-astra-design-audit.md`. The user resolved the six questions
 about grading, noun targets, known entries, contextual prompts, table scope,
-and text-file corrections. Overall design approval is still pending.
+and text-file corrections. The later compact-grammar/two-pass requirement below
+supersedes the previous full-table scope. Overall design approval is still pending.
 
 ## Intent and success
 
@@ -31,8 +34,8 @@ listed by its publisher at 496 pages. Page count is a scale reference, not an
 observed word/token count. Full-book LLM processing has not been demonstrated.
 
 A successful pilot includes a fully processed book, contextual lookup for every
-word, correct treatment of phrases and separable verbs, shared grammatical
-tables, and persistent per-book vocabulary practice. Merely rendering an EPUB,
+word, correct treatment of phrases and separable verbs, shared compact grammar
+entries, and persistent per-book vocabulary practice. Merely rendering an EPUB,
 validating JSON, or demonstrating a handful of annotated words does not satisfy
 the goal.
 
@@ -53,12 +56,13 @@ the goal.
   grammar, and practice use local data.
 - Every word supports lookup, including function words. Explanations include
   contextual meaning, base-language translation, the form in its sentence,
-  conjugation/declension tables, and irregular forms where applicable.
+  compact principal forms, article/gender where applicable, and irregularity
+  warnings. Full conjugation/declension tables are no longer required.
 - Phrases and disconnected constructions are explicit. `baut ... auf` is a
   use of `aufbauen`, rather than independent lookups for unrelated meanings.
-- A distinct grammatical table occurs once in the index and is referenced from
-  its occurrences. Word and phrase saving are separate actions; either or both
-  may be saved.
+- Generate shared lexical/compact-grammar entries once per distinct dictionary
+  word, then link EPUB occurrences to those entries in another pass. Word and
+  phrase saving are separate actions; either or both may be saved.
 - Vocabulary is selected by saving unfamiliar entries while reading or by
   reviewing chapter vocabulary and marking known entries. Practice can use a
   chapter or the whole book, in either direction, in random or adaptive mode.
@@ -71,7 +75,10 @@ the goal.
   noun without its required article.
 - Entries manually marked known disappear from practice until explicitly
   selected for practice again. Contextual clues disambiguate practice prompts.
-- The German pilot grammatical table coverage described below is accepted.
+- Compact language-appropriate grammar replaces the previously accepted
+  exhaustive German table coverage. Additional exceptional forms beyond the
+  selected principal parts, versus warning-only irregularity notes, remain a
+  detail to confirm; the representation supports either without full tables.
 - Annotation corrections happen in editable text files followed by validation
   and reimport. An in-reader annotation editor is not required.
 - Reliable recall makes an entry less frequent in adaptive practice. Knowledge
@@ -121,8 +128,8 @@ user approves this document.
   compatibility must be inspected.
 - The initial UI is English, with linguistic explanations and translations in
   the configured base language. Language choices use standard language tags,
-  not a German/Czech enumeration. Schemas and grammar tables are language-neutral;
-  language-specific features and paradigm inventories are data/profiles, not
+  not a German/Czech enumeration. Schemas and compact grammar are language-neutral;
+  language-specific features and principal-form inventories are data/profiles, not
   fixed German columns. Another source/base pair can use the same preparation,
   import, reading, and training workflow without changing the core application.
   German/Czech receives the pilot's detailed linguistic acceptance audit;
@@ -163,7 +170,7 @@ format for exchanging results with an LLM. Validate and ingest accept either
 the extracted directory or the ZIP, under the same format and validation rules.
 The compiled SQLite database is for runtime use, not something the LLM must
 construct. SQLite provides indexed lookups without loading every occurrence
-and every table into browser memory. The server queries one chapter/entry at
+and every grammar entry into browser memory. The server queries one chapter/entry at
 a time. The browser does not download the entire novel's annotation database.
 
 ### Private real-data evaluation
@@ -190,7 +197,7 @@ Keep source identity, entry identity, and learning content separate:
   prompt meaning, accepted answer(s), article/gender response contract, and
   normalization policy. An answer or meaning change must change the fingerprint.
   A separate prompt revision identifies the exact cue/context/mask presentation.
-  Explanation prose and table formatting alone do not change learning content.
+  Explanation prose and grammar-card formatting alone do not change learning content.
 - An index generation is an immutable, content-addressed compilation of one
   complete annotation revision, including these identity/fingerprint records.
 
@@ -290,14 +297,14 @@ classifications cannot hide letters/numbers as punctuation or discard content.
 Whitespace/punctuation is not an independent practice word. Every lexical unit,
 including function words and proper names, has coverage as described below.
 
-Optional language profiles supply versioned segmentation suggestions, grammatical
-feature/cell inventories, and article/gender response conventions. Preparation
+Optional language profiles supply versioned segmentation suggestions, compact
+grammatical feature/form inventories, and article/gender response conventions. Preparation
 selects the most specific configured language-tag profile or the general
 span-based path, records the choice/version, and packages it. Missing a built-in
 profile does not reject a language or force space/per-character word boundaries.
 The LLM supplies that language's segmentation and nonexecutable grammatical
 inventory in the general path, validated under the application's trusted generic
-schema. German's accepted inventory remains a required pilot profile. Profiles
+schema. German's selected compact inventory is the pilot profile. Profiles
 and inventories are data, never supplied Python or replacement JSON schemas.
 
 Language tags can be attached to surface units/components for code switching.
@@ -323,9 +330,9 @@ relationships and invariants are the contract.
 
 | Record | Meaning and required relationships |
 | --- | --- |
-| Lexeme | Language, dictionary form, part of speech, gender/other lexical properties where applicable, and shared paradigm reference or explicit not-applicable reason. Homographs with different grammatical identities stay distinct. |
+| Lexeme | Language, dictionary form, part of speech, gender/other lexical properties where applicable, and shared compact-grammar reference. Homographs with different grammatical identities stay distinct. |
 | Sense | A particular contextual meaning of a lexeme, base-language gloss/translation, stable per-book sense key, and canonical practice targets. Several occurrences can share a sense. |
-| Paradigm | One grammatical table with labelled rows/features/forms, principal/irregular forms, alternatives or unavailable cells where applicable. Several senses/occurrences reference the same table. |
+| Compact grammar | One structured set of language-labelled principal forms, article/gender, irregularity warnings and relevant lexical properties. Several senses/occurrences reference the same record. It is not an exhaustive paradigm. |
 | Surface unit | A validated source block/range, exact surface text, lexical/punctuation/whitespace classification, and language where needed. It is a source/hit-test unit, not necessarily one lexeme. |
 | Coverage group | One or more exact ordered lexical surface-unit IDs, with one or more component analyses. Each lexical surface unit belongs to exactly one group. |
 | Component analysis | A lexical interpretation within a coverage group: stable component ID, lexeme/sense references, grammatical features, contextual explanation, and surface roles. Subranges are used only when linguistically/source-valid; fused components can share the full surface without fictitious substrings. |
@@ -342,7 +349,7 @@ particle is not an unrelated preposition card.
 
 The reverse relationship is also valid: a fused surface such as German `zum`
 expresses components of `zu` and an inflected article. One group owns the surface
-and supplies both component analyses/paradigm references. Exact orthographic
+and supplies both component analyses/shared-grammar references. Exact orthographic
 substrings are not invented for components that cannot be separated that way.
 French contractions and clitic-bearing forms use the same representation.
 Selecting the surface shows the combined explanation and identifiable components.
@@ -363,40 +370,57 @@ references to its owning/study-associated chapters and example passages. A
 chapter list includes it through either an owned occurrence or an explicit
 footnote study association, without duplicating knowledge/history.
 
-Store each grammatical paradigm once. Lexemes/analyses refer to it by ID;
-occurrence records never embed full tables. Ingestion interns equivalent
-paradigms by canonical content within their grammatical identity and rewrites
-references to the single stored record. Contradictory definitions for the same
-paradigm identity are validation errors, not candidates for arbitrary merging.
-Tables are structured data, not HTML supplied by the LLM.
+Store compact grammar once per lexical/grammatical identity. Inflected spellings
+and repeated occurrences reference it; a spelling change does not create a new
+dictionary word. Meanings are separate sense records and can share grammar.
+Homographs with incompatible grammatical identities remain separate entries.
+Ingestion rejects conflicting definitions and interns exact duplicate shared
+records. Use structured labelled forms/features, not LLM-supplied HTML or an
+opaque abbreviation string that validation cannot interpret.
 
-### Accepted German pilot table scope
+### Compact grammar scope
 
-This is the pilot's language-specific profile, not a schema limitation. Other
-languages provide the grammatical categories and tables relevant to them using
-the same record model; German tense/case inventories are not imposed on them.
+Use the customary principal parts appropriate to the language instead of full
+conjugation/declension grids. Verb entries include the dictionary form, selected
+present/first-person form where applicable, past and participle forms, auxiliary,
+separability/reflexivity, and irregularity warnings. Nouns include article/gender
+where applicable and irregularity warnings. Other word classes retain concise
+language-appropriate properties and warnings without exhaustive inflection cells.
 
-The builder must turn this baseline into explicit required form inventories
-with linguistic fixtures before implementing validation:
+Exact additional form choices are pending: in particular, present stem changes
+not exposed by a first-person form, noun plurals/exceptional case forms, and
+whether a warning must include those actual forms. This is not authorization to
+guess regularity, invent missing forms, or impose European categories on all
+languages. The selected compact inventory must be explicit before its validator
+or feasibility slice is treated as complete.
 
-- Verbs: principal parts, auxiliary, separability/reflexivity, indicative forms
-  for the six standard tenses, Konjunktiv I and II forms, imperative, infinitives,
-  and participles. Mark irregular changes explicitly. Show active tables by
-  default; explain a passive construction where it occurs and link its lexical
-  components. Voice expansion is not a reason to duplicate tables per passage.
-- Nouns: gender, the four cases in singular and plural, including irregular
-  plurals, stem changes, and weak-noun behaviour where applicable.
-- Adjectives: degrees of comparison and strong/weak/mixed attributive declension
-  over the relevant cases, genders, and numbers, with exceptions.
-- Pronouns, articles, and inflecting determiners: the relevant case/gender/number
-  inventory, including person where applicable.
-- Invariable words: contextual grammar and an explicit explanation that there
-  is no inflection table. Defective paradigms mark unavailable cells explicitly.
+The sentence's actual grammatical form is still explained. A reduced shared
+grammar card does not remove occurrence-level analysis or phrase recognition.
 
-The same paradigm is shown from all relevant occurrences. The reader may
-initially collapse its sections to avoid covering the passage, but full stored
-tables are accessible offline. A missing table for an inflecting entry is not
-treated as an invariable word.
+### Two-pass generation and linking
+
+Both passes run within the one user-started whole-book preparation job:
+
+1. **Shared lexicon:** discover the book's dictionary words from its forms and
+   contexts, including separable constructions. Create each language/lemma/
+   grammatical-identity entry and its compact grammar once. Record book-relevant
+   senses and expression entries with stable IDs; do not generate one grammar
+   card for every spelling or occurrence.
+2. **Contextual linking:** segment/map the complete source and select the correct
+   lexical/sense IDs for each occurrence. Store source references, grammatical
+   features, component roles, and phrase links; keep compact grammar in the
+   shared records. Reuse an identical form-analysis explanation by reference
+   where valid, while retaining context-specific choices and notes.
+
+The linking pass needs linguistic context, not merely spelling matching. It
+connects `baut ... auf` to `aufbauen`, and distinguishes a particle/preposition,
+homograph, or different sense as required by the passage. Dictionary discovery
+itself can inspect those passages; the passes are not assumed to be independent.
+If linking reveals a missing word/sense/expression or a mistaken shared entry,
+repair/extend the same registry and affected links, rather than fabricate a
+match or duplicate grammar. Final reconciliation checks all links and uniqueness.
+"Once per word" means shared generation/storage, not a ban on correcting an
+entry. No user-managed chapter jobs or runtime LLM calls are introduced.
 
 ## Whole-book preparation contract
 
@@ -427,7 +451,7 @@ The preparation package contains:
   that the book is complete.
 
 The response contains a manifest plus JSON/JSON Lines for surface segmentation,
-coverage groups/component analyses, lexemes, senses, paradigms, phrases/phrase
+coverage groups/component analyses, lexemes, senses, compact grammar, phrases/phrase
 occurrences, practice bundles, and nonexecutable language inventories. Large
 record streams use JSON Lines for bounded-memory validation. The manifest binds
 the result to the source hash/extraction version and records counts, language
@@ -495,12 +519,13 @@ Validation covers, in order:
    block inventory, and exact surface/range matches against fresh extraction.
    Surface segmentation partitions every block without overlaps/gaps or hidden
    lexical content; chapter ownership partitions included source content too.
-4. Referential integrity and semantic structure: all referenced entries/tables
+4. Referential integrity and semantic structure: all referenced entries/grammar
    exist, each lexical surface unit belongs to one coverage group with complete
    component analyses, and fused/disconnected relationships refer only to valid
-   source anchors. Required paradigm cells follow the applicable trusted pilot
-   profile or the generic-schema-validated language inventory; unavailable cells
-   require applicable reasons. A supplied inventory is not proof of linguistic
+   source anchors. Required compact fields/forms follow the applicable pilot
+   profile or the generic-schema-validated language inventory; unavailable forms
+   require applicable reasons. No exhaustive tense/case-cell grids are required.
+   A supplied inventory is not proof of linguistic
    completeness for an unaudited language.
 5. Chapter/entry memberships, book-wide deduplication, stored practice targets,
    and completion counts derived from records rather than trusted manifests.
@@ -556,16 +581,16 @@ selection make the available action visible without colouring the entire book.
   is interacting with its save/grammar controls.
 - Touch: tap a word to open the bottom panel, tap the relevant translation to
   save, and use the close control or outside tap to return to reading. The
-  panel scrolls for long grammatical tables without moving the passage.
+  panel scrolls for long explanations/compact grammar without moving the passage.
 - Keyboard: the reader is a manageable Tab stop, not thousands of separate
   mandatory stops. Enter activates word navigation; arrow keys move between
   words; Enter opens the explanation. Tab reaches its word/phrase save actions
-  and table controls. Escape closes and restores the originating word focus.
+  and grammar controls. Escape closes and restores the originating word focus.
   Ordinary scrolling and input editing keep their normal key behaviour outside
   word navigation. Provide visible instructions and accessible labels.
 - Preserve native text selection, long-press, scrolling, and pinch zoom. A
   horizontal swipe over the passage can change chapters only when it is clearly
-  horizontal and not a selection, control interaction, or table scroll. Buttons
+  horizontal and not a selection, control interaction, or embedded-content scroll. Buttons
   provide the equivalent action. Gesture thresholds are left to the builder.
 
 The desktop explanation is an adjacent panel. At narrow widths it becomes a
@@ -575,8 +600,8 @@ hybrid laptops, and external keyboards must remain usable. A pointer-enabled
 small screen must still be able to click rather than depending on hover.
 
 An entry shows contextual translation, dictionary form, source form, grammatical
-explanation, connected components/phrase meanings, source sentence, and table
-sections. Explain that principal forms and inflection tables belong to the
+explanation, connected components/phrase meanings, source sentence, and compact
+grammar sections. Explain that shared principal forms/properties belong to the
 shared entry while this sentence has its own analysis. Phrase and word saves
 have separate visible saved states. All actions work with keyboard and touch.
 
@@ -881,7 +906,7 @@ while preserving the documented format and behaviour.
 
 ## Verification and acceptance evidence
 
-The implementation plan must map every R01-R25 requirement and the approved
+The implementation plan must map every R01-R26 requirement and the approved
 design defaults to checks. Meaningful fixture
 tests, integration checks, and real browser/platform evidence have different
 roles; none substitutes for the other.
@@ -910,11 +935,11 @@ Required automated checks:
   copied mechanically from the implementation under test.
 - Many-to-one split verbs and one-to-many fused words both validate: German
   contractions, a non-German contraction/clitic example, component grammar and
-  shared tables, exact source rendering, and individual save behaviour. Fused
+  shared grammar, exact source rendering, and individual save behaviour. Fused
   components are not forced into nonexistent substring offsets.
 - At least one additional source/base language pair completes the preparation,
   ingestion, lookup, vocabulary-selection, and both-direction practice flow.
-  Its paradigm uses features that demonstrate the generic table model. Verify
+  Its compact grammar uses features demonstrating the language-neutral model. Verify
   that CLI options, schemas, persistence, labels, and answer checking contain no
   two-language restriction. Add Unicode/non-Latin and right-to-left text/location
   round-trip fixtures; these check representation, not an unaudited claim of
@@ -924,7 +949,10 @@ Required automated checks:
   language-specific segmenter. Include mixed-language spans and combining marks;
   neither one giant whitespace token nor unconditional per-character splitting
   satisfies this test.
-- Exactly one stored paradigm for repeated uses, idempotent word/phrase saving,
+- Exactly one shared grammar record per lexical identity for repeated uses,
+  distinct inflected spellings and senses; cover dictionary discovery, contextual
+  linking, late registry repair and complete referential integrity. No occurrence
+  duplicates shared grammar. Also verify idempotent word/phrase saving,
   per-sense/per-book state, chapter union behaviour, and safe failed reimport.
 - Both directions, canonical/infinitive answer targets, permitted orthographic
   variants, wrong synonyms, case/diacritic errors under the approved grading
@@ -963,7 +991,7 @@ Required automated checks:
   tab/duplicate request handling.
 - Browser reader/vocabulary/practice flows at laptop and narrow screen widths,
   pointer hover and pinning, every-word lookup, word/phrase saves, keyboard word
-  navigation/focus restoration, touch panel/table scrolling, resizing, reading
+  navigation/focus restoration, touch panel/grammar scrolling, resizing, reading
   position, virtual-keyboard usability, and safe book content handling.
 
 Required acceptance evidence beyond unit tests:
@@ -977,7 +1005,7 @@ Required acceptance evidence beyond unit tests:
   environment and whether the one-job task completed without user-managed
   chapter exchanges. If the EPUB or capable environment is unavailable, this
   acceptance criterion remains explicitly unverified, not waived.
-- A scale run records actual token/entry/table counts, output/database size,
+- A scale run records actual source-unit/lexeme/sense/grammar counts, output/database size,
   preparation/import/startup timings, peak process memory, and chapter/lookup
   latency on named hardware. Proposed responsiveness target: cached word lookup
   within 200 ms and chapter change within 2 s on the pilot device; report actual

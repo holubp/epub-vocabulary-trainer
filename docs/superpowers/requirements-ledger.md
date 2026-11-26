@@ -1,6 +1,6 @@
 # EPUB vocabulary reader: requirements ledger
 
-Updated: 2026-11-26. Stage: Astra-high corrections and re-review complete;
+Updated: 2026-11-27. Stage: compact-grammar/two-pass revision after Astra reviews;
 overall design approval pending.
 Owner: controller. Product implementation has not started.
 
@@ -13,8 +13,8 @@ and product verification remain pending.
 | --- | --- |
 | R01 | Multilingual browser-based EPUB reading and vocabulary practice with configurable source/base languages per book. German/Czech are pilot languages only; CLI, schemas, reader, and training must not restrict the application to that pair. Other pairs use the same core workflow. |
 | R02 | Every word is clickable and supports contextual translation/explanation, including function words, phrases, and disconnected constructions such as German separable verbs; not merely highlighted sample vocabulary. Equivalent mouse/keyboard/touch lookup is required by R10. |
-| R03 | Explain the grammatical form used in the sentence and provide conjugation/declension tables including irregular forms. User accepted the design's extensive German pilot table coverage, with active verb tables by default; other languages use their own grammatical categories. |
-| R04 | Store each distinct grammatical table once in the book index; occurrences reference shared tables. |
+| R03 | Explain the grammatical form used in the sentence; use compact language-appropriate principal forms, noun article/gender and irregularity warnings instead of full conjugation/declension tables. This later scope supersedes the earlier exhaustive-table choice. Additional exception-form detail remains to confirm. |
+| R04 | Generate/store compact grammar once per distinct dictionary word/grammatical identity; occurrences and inflected spellings reference shared entries. |
 | R05 | Selecting the translation/explanation saves the vocabulary entry for training. |
 | R06 | Per-chapter vocabulary selection works both by saving unfamiliar entries while reading and by reviewing chapter vocabulary and marking known entries. Practice supports a chapter or the whole book. |
 | R07 | Random practice with a selected translation direction, initially CZ-DE or DE-CZ. |
@@ -36,6 +36,7 @@ and product verification remain pending.
 | R23 | Contextual clues, including target-masked sentences, disambiguate practice prompts. |
 | R24 | Annotation corrections use editable text files, with validation/reimport; an in-reader editor is not required. Authoritative UTF-8 JSON/JSON Lines files are retained, and validate/ingest accept an extracted directory or transport ZIP. |
 | R25 | Real private book fixtures and all derived texts, annotations, samples, and assessment artifacts stay under ignored private/ and must never be staged, committed, or published to GitHub. |
+| R26 | Within the single whole-book LLM job, one pass builds shared dictionary entries/compact grammar and another links EPUB occurrences contextually to those entries and meanings. Repair the shared registry when needed without duplicating per-occurrence grammar. |
 
 ## Proposals and unresolved decisions
 
@@ -74,9 +75,16 @@ and product verification remain pending.
   product implementation.
 - Word/phrase saving confirmed separately (R19). A separable verb remains one
   lexical entry; independently savable larger expressions are separate cards.
+- User requested compact principal-form notation instead of full grammar tables,
+  followed by an explicit distinct-word generation/occurrence-linking pass
+  separation. R03/R04/R26 and the design now reflect it. "Distinct word" uses
+  lexical/grammatical identity, not raw spelling; senses and context links remain
+  explicit. Actual extra irregular forms alongside warnings, and additional
+  noun principal forms, are still pending. No speedup/full-book proof is claimed.
 - User resolved all six questions from the conversation review: strict answer
   checking, noun article/gender, known-entry exclusion, contextual prompt clues,
-  proposed table coverage, and corrections in editable text annotations.
+  then-proposed table coverage, and corrections in editable text annotations.
+  The later compact-grammar requirement supersedes that table coverage.
 - Pending: actual large-book spike/validation; a model producing a complete,
   linguistically correct index in one job has not been demonstrated.
 - Reader approach is selected; the current design requires re-review and
