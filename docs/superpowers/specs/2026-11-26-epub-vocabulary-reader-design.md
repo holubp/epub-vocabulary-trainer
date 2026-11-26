@@ -6,8 +6,10 @@ Status: builder-reviewed draft, awaiting user approval. Product implementation a
 implementation planning have not started. The requirement IDs refer to
 `../requirements-ledger.md`.
 
-The independent builder check reported "nothing important left" before
-implementation planning. This is a design review, not implementation evidence.
+The initial independent builder check reported "nothing important left" before
+implementation planning. The subsequent multilingual-scope clarification was
+integrated and checked by the controller. These are design checks, not
+implementation evidence.
 
 ## Intent and success
 
@@ -16,6 +18,10 @@ vocabulary without an internet connection. The pilot is German reading with
 Czech explanations and translation in either practice direction. Preparation
 uses a user-selected LLM in Codex or a chat environment with file/tool support.
 The reader does not select a model or require an LLM connection.
+
+This is a multilingual application. German and Czech define the pilot and its
+linguistic acceptance examples, not the set of languages the application allows.
+Each prepared book has a configurable source language and base language.
 
 The target is a full-length novel comparable to Michael Peinkofer's *Myrk*,
 listed by its publisher at 496 pages. Page count is a scale reference, not an
@@ -35,6 +41,9 @@ the goal.
 - The server is launched with a particular original EPUB and its prepared index.
 - A Python preparation tool packages book data, instructions, output
   specification/schema, and validation tools for a user-chosen LLM.
+- Source and base languages are configurable per book. Preparation, ingestion,
+  schemas, reader explanations, and practice work with that configured pair;
+  they must not restrict language choices to German and Czech.
 - Preparation covers the whole book in one go. The user does not coordinate
   chapter batches. Codex/chat tool execution and generated files are allowed.
 - All chapters are prepared before offline use. Runtime reading, explanations,
@@ -99,10 +108,14 @@ user approves this document.
   a precise diagnostic rather than silent omission. The pilot book's actual
   compatibility must be inspected.
 - The initial UI is English, with linguistic explanations and translations in
-  the configured base language. German and Czech are the verified pilot
-  languages. Schemas use language identifiers and extensible grammatical
-  features rather than hard-coded German columns; other language pairs require
-  their own linguistic and segmentation validation before support is claimed.
+  the configured base language. Language choices use standard language tags,
+  not a German/Czech enumeration. Schemas and grammar tables are language-neutral;
+  language-specific features and paradigm inventories are data/profiles, not
+  fixed German columns. Another source/base pair can use the same preparation,
+  import, reading, and training workflow without changing the core application.
+  German/Czech receives the pilot's detailed linguistic acceptance audit;
+  successful operation with another pair does not imply its linguistic accuracy
+  has received the same audit.
 - Distinguish unreviewed, known, and to-practise entries. Track practice by entry
   and direction. Detailed behaviour is specified below.
 - Use strict stored answer targets with whitespace/Unicode normalization;
@@ -176,8 +189,13 @@ All lexical tokens, including articles, conjunctions, pronouns, prepositions,
 proper names, and lexicalized numbers, receive a primary analysis. Punctuation
 and purely structural whitespace are not independent vocabulary words. Mixed
 languages are recorded explicitly, not assumed to be German because of the
-book's main language. Segmentation of scripts beyond the pilot remains a
-language-specific extension point.
+book's main language. Tokenization must not assume every language separates
+words with spaces. Use a language-aware segmentation interface with source
+range mapping; additional segmentation strategies can be supplied without
+changing the reader/index model. Diagnose an unavailable strategy rather than
+silently claiming incorrect word boundaries. Text, language tags, and source
+locations must support Unicode scripts and combining marks, and the UI must
+respect the direction of displayed text.
 
 Render a safe structured subset of the source with local image/resource
 references and application styling. Preserve supported text and structure.
@@ -225,6 +243,10 @@ paradigm identity are validation errors, not candidates for arbitrary merging.
 Tables are structured data, not HTML supplied by the LLM.
 
 ### Proposed German table baseline
+
+This is the pilot's language-specific profile, not a schema limitation. Other
+languages provide the grammatical categories and tables relevant to them using
+the same record model; German tense/case inventories are not imposed on them.
 
 The builder must turn this baseline into explicit required form inventories
 with linguistic fixtures before implementing validation:
@@ -444,9 +466,14 @@ For noun cards, state whether the article is required; the initial default is
 the lemma without a required article, with the correctly gendered article also
 accepted. Feedback shows the dictionary form and article where applicable.
 
-In DE-CZ practice, the prompt is the German entry and the target is its canonical
-Czech translation from the index. In CZ-DE practice, the prompt is that Czech
-translation and the target is the book's German entry, with infinitives allowed.
+In source-to-base practice, the prompt is the source-language entry and the
+target is its canonical base-language translation from the index. In
+base-to-source practice, the prompt is that base-language translation and the
+target is the book's source-language entry, with infinitives accepted where
+applicable. Labels and answer-field language metadata come from the configured
+pair. DE-CZ and CZ-DE are examples of these directions in the pilot, not fixed
+practice modes. Word forms, articles, and capitalization behaviour must follow
+the entry's language rather than universally applying German rules.
 Ambiguous prompts show the base-language contextual gloss and book/chapter cue;
 offer the source sentence with the target and all linked components blanked.
 Do not require the learner to guess which of several identical prompts was
@@ -607,6 +634,13 @@ Required automated checks:
   phrases, overlapping expressions, irregular verbs/nouns, ambiguous senses,
   and function words. Expected analyses are reviewed linguistic fixtures, not
   copied mechanically from the implementation under test.
+- At least one additional source/base language pair completes the preparation,
+  ingestion, lookup, vocabulary-selection, and both-direction practice flow.
+  Its paradigm uses features that demonstrate the generic table model. Verify
+  that CLI options, schemas, persistence, labels, and answer checking contain no
+  two-language restriction. Add Unicode/non-Latin and right-to-left text/location
+  round-trip fixtures; these check representation, not an unaudited claim of
+  universal linguistic accuracy or segmentation.
 - Exactly one stored paradigm for repeated uses, idempotent word/phrase saving,
   per-sense/per-book state, chapter union behaviour, and safe failed reimport.
 - Both directions, canonical/infinitive answer targets, permitted orthographic

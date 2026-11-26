@@ -9,7 +9,7 @@ All items below are pending design, implementation, and verification.
 
 | ID | Requirement |
 | --- | --- |
-| R01 | Browser-based EPUB reading and vocabulary practice; German pilot with Czech as the book's base language; support other languages by design. |
+| R01 | Multilingual browser-based EPUB reading and vocabulary practice with configurable source/base languages per book. German/Czech are pilot languages only; CLI, schemas, reader, and training must not restrict the application to that pair. Other pairs use the same core workflow. |
 | R02 | Every word is clickable and supports contextual translation/explanation, including function words, phrases, and disconnected constructions such as German separable verbs; not merely highlighted sample vocabulary. Equivalent mouse/keyboard/touch lookup is required by R10. |
 | R03 | Explain the grammatical form used in the sentence and provide conjugation/declension tables including irregular forms. |
 | R04 | Store each distinct grammatical table once in the book index; occurrences reference shared tables. |
@@ -65,10 +65,16 @@ All items below are pending design, implementation, and verification.
   controller-proposed defaults explicitly; none is user-approved yet. It covers
   preparation/index contracts, whole-book feasibility, validation limits,
   responsive input, selection/scheduling, CLI, persistence, and acceptance.
+- User clarified R01 after the first draft: multilingual operation is a core
+  requirement, not just a future German/Czech extension. Revised language
+  configuration, generic practice directions/grammar, segmentation interface,
+  and acceptance checks for an additional pair. No design approval yet.
 - Independent builder check: fresh read-only child design_builder_check,
   requested gpt-6.1-sol / medium; returned "nothing important left". No runtime
   model/effort metadata or allowance delta was exposed beyond the requested
   routing. No implementation review or product verification is claimed.
+  The later language-scope clarification received a controller consistency
+  review; the original independent check preceded that clarification.
 
 ## Evidence and next step
 
