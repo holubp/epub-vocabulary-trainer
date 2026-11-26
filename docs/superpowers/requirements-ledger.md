@@ -35,6 +35,7 @@ and product verification remain pending.
 | R22 | Manually marked known entries disappear from practice until selected again. |
 | R23 | Contextual clues, including target-masked sentences, disambiguate practice prompts. |
 | R24 | Annotation corrections use editable text files, with validation/reimport; an in-reader editor is not required. Authoritative UTF-8 JSON/JSON Lines files are retained, and validate/ingest accept an extracted directory or transport ZIP. |
+| R25 | Real private book fixtures and all derived texts, annotations, samples, and assessment artifacts stay under ignored private/ and must never be staged, committed, or published to GitHub. |
 
 ## Proposals and unresolved decisions
 
@@ -110,6 +111,12 @@ and product verification remain pending.
   confirmed the final generic-target/gender-inventory clarification. Final
   verdict: no blocking design findings; ready for planning subject to overall
   user approval and the early whole-book feasibility gate.
+- User authorized a private real-data LLM feasibility assessment with Astra/high.
+  Source measurements, sampled analyses, and assessment results are confined to
+  ignored private/. This ledger records only the privacy requirement/checkpoint,
+  not private book content or derived measurements. Assessment is not proof of
+  a completed whole-book annotation run. Detailed state is in the private
+  feasibility work log.
 
 ## Evidence and next step
 

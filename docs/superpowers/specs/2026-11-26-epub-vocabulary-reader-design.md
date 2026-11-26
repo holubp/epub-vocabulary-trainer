@@ -166,6 +166,16 @@ construct. SQLite provides indexed lookups without loading every occurrence
 and every table into browser memory. The server queries one chapter/entry at
 a time. The browser does not download the entire novel's annotation database.
 
+### Private real-data evaluation
+
+User-supplied private test books and every source-derived artifact belong under
+the root `private/` directory, which Git must ignore. Never stage, commit, force-
+add, or publish that directory or copy its content, annotations, measurements,
+or assessment reports into GitHub-bound files. Keep detailed feasibility and
+linguistic evidence there; public design/status records contain only generic
+workflow/privacy statements. Verify ignore coverage and absence from tracked
+files/history before handling a new private fixture and before any commit.
+
 ### Study identity, index generations, and corrections
 
 Keep source identity, entry identity, and learning content separate:
@@ -871,13 +881,16 @@ while preserving the documented format and behaviour.
 
 ## Verification and acceptance evidence
 
-The implementation plan must map every R01-R24 requirement and the approved
+The implementation plan must map every R01-R25 requirement and the approved
 design defaults to checks. Meaningful fixture
 tests, integration checks, and real browser/platform evidence have different
 roles; none substitutes for the other.
 
 Required automated checks:
 
+- Private-fixture safety: source and all generated real-data artifacts remain
+  ignored and absent from the staged/tracked delta; committed fixtures contain
+  no copied private passages or annotations.
 - Deterministic EPUB 2/3 extraction and chapter grouping; inline-split words,
   Unicode/umlauts/combining marks, soft hyphens, punctuation, multilingual tokens,
   internal links, footnotes, image paths, and words inside link/emphasis markup.
