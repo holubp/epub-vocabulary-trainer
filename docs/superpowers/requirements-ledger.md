@@ -5,13 +5,14 @@ Owner: controller. Product implementation has not started.
 
 ## Confirmed requirements
 
-All items below are pending design, implementation, and verification.
+These are confirmed requirements. Overall design approval, implementation,
+and product verification remain pending.
 
 | ID | Requirement |
 | --- | --- |
 | R01 | Multilingual browser-based EPUB reading and vocabulary practice with configurable source/base languages per book. German/Czech are pilot languages only; CLI, schemas, reader, and training must not restrict the application to that pair. Other pairs use the same core workflow. |
 | R02 | Every word is clickable and supports contextual translation/explanation, including function words, phrases, and disconnected constructions such as German separable verbs; not merely highlighted sample vocabulary. Equivalent mouse/keyboard/touch lookup is required by R10. |
-| R03 | Explain the grammatical form used in the sentence and provide conjugation/declension tables including irregular forms. |
+| R03 | Explain the grammatical form used in the sentence and provide conjugation/declension tables including irregular forms. User accepted the design's extensive German pilot table coverage, with active verb tables by default; other languages use their own grammatical categories. |
 | R04 | Store each distinct grammatical table once in the book index; occurrences reference shared tables. |
 | R05 | Selecting the translation/explanation saves the vocabulary entry for training. |
 | R06 | Per-chapter vocabulary selection works both by saving unfamiliar entries while reading and by reviewing chapter vocabulary and marking known entries. Practice supports a chapter or the whole book. |
@@ -28,6 +29,11 @@ All items below are pending design, implementation, and verification.
 | R17 | Target pilot scale: Myrk by Michael Peinkofer; publisher lists 496 pages. Actual EPUB/token counts and full-book processing feasibility remain unverified. |
 | R18 | Vocabulary knowledge and practice history are scoped per book. |
 | R19 | Individual words and whole phrases can be saved separately; either or both can be practised. |
+| R20 | Strict answer checking for spelling, capitalization, and diacritics; whitespace/Unicode normalization as proposed is accepted. |
+| R21 | Noun practice includes article/gender where applicable. German noun production requires the correctly gendered article, rather than accepting a bare noun. |
+| R22 | Manually marked known entries disappear from practice until selected again. |
+| R23 | Contextual clues, including target-masked sentences, disambiguate practice prompts. |
+| R24 | Annotation corrections use editable text files, with validation/reimport; an in-reader editor is not required. Authoritative UTF-8 JSON/JSON Lines files are retained, and validate/ingest accept an extracted directory or transport ZIP. |
 
 ## Proposals and unresolved decisions
 
@@ -38,11 +44,15 @@ All items below are pending design, implementation, and verification.
 - Alternative considered: integrate an existing browser EPUB renderer for its
   presentation/navigation support, at the cost of more complex annotation and
   input integration. User chose direct control of text/annotation interaction.
-- Exact anchoring and annotation format are undecided. The original EPUB and
-  its separate validated index remain server inputs (R15).
-- Proposed: distinguish unreviewed, known, and to-practise entries; user has
-  confirmed both selection workflows, not the exact state semantics.
-- Proposed: direction-specific adaptive progress; algorithm is undecided.
+- Proposed format/anchors are described in the design: deterministic source
+  IDs, editable JSON/JSON Lines, and a compiled SQLite index. The original EPUB
+  and its separate validated index remain server inputs (R15). Field-level
+  definitions remain implementation-planning work.
+- Proposed: distinguish unreviewed, known, and to-practise entries. Exclusion of
+  manually marked known entries is now confirmed (R22); the other transitions
+  are proposed in the design.
+- Proposed: direction-specific adaptive progress and the design's interval
+  schedule; these details await overall design approval.
 - Proposed: Python server stores progress/selections/results. Portability and
   cross-device transfer are undecided; knowledge/history are per book (R18).
 - Pending: Android Python environment (Termux is a candidate), supported runtime
@@ -54,15 +64,16 @@ All items below are pending design, implementation, and verification.
   user approvals. Preview is not product implementation.
 - Word/phrase saving confirmed separately (R19). A separable verb remains one
   lexical entry; independently savable larger expressions are separate cards.
-- Pending: exact answer checking rules (spelling, case, diacritics, errors),
-  grammatical table coverage, and ambiguous practice prompts.
+- User resolved all six questions from the conversation review: strict answer
+  checking, noun article/gender, known-entry exclusion, contextual prompt clues,
+  proposed table coverage, and corrections in editable text annotations.
 - Pending: actual large-book spike/validation; a model producing a complete,
   linguistically correct index in one job has not been demonstrated.
 - Reader approach has been selected. Finish design discussion, write/review the
   design, then request design approval before implementation planning under the
   brainstorming skill.
 - Full draft: specs/2026-11-26-epub-vocabulary-reader-design.md. It marks
-  controller-proposed defaults explicitly; none is user-approved yet. It covers
+  remaining controller-proposed defaults explicitly. It covers
   preparation/index contracts, whole-book feasibility, validation limits,
   responsive input, selection/scheduling, CLI, persistence, and acceptance.
 - User clarified R01 after the first draft: multilingual operation is a core
@@ -73,8 +84,9 @@ All items below are pending design, implementation, and verification.
   requested gpt-6.1-sol / medium; returned "nothing important left". No runtime
   model/effort metadata or allowance delta was exposed beyond the requested
   routing. No implementation review or product verification is claimed.
-  The later language-scope clarification received a controller consistency
-  review; the original independent check preceded that clarification.
+  A focused follow-up by the same read-only reviewer after the language,
+  noun-target, and editable-annotation corrections also returned "nothing
+  important left". Documentation consistency/whitespace checks passed.
 
 ## Evidence and next step
 

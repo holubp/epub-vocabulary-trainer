@@ -6,10 +6,12 @@ Status: builder-reviewed draft, awaiting user approval. Product implementation a
 implementation planning have not started. The requirement IDs refer to
 `../requirements-ledger.md`.
 
-The initial independent builder check reported "nothing important left" before
-implementation planning. The subsequent multilingual-scope clarification was
-integrated and checked by the controller. These are design checks, not
-implementation evidence.
+The initial independent builder check and the focused follow-up after the
+multilingual, grading, and text-correction clarifications both reported
+"nothing important left" before implementation planning. The user resolved the
+six questions about grading, noun targets, known entries, contextual prompts,
+table scope, and text-file corrections. These are design decisions/checks,
+not implementation evidence; overall design approval is still pending.
 
 ## Intent and success
 
@@ -62,6 +64,15 @@ the goal.
 - Answers are typed, including through the device's speech-to-text. Practice
   targets the vocabulary from the book, rather than substitute synonyms. Verb
   practice accepts the infinitive.
+- Answer checking is strict about spelling, capitalization, and diacritics,
+  with the proposed whitespace/Unicode normalization accepted. Noun practice
+  includes the appropriate article/gender rather than accepting a bare German
+  noun without its required article.
+- Entries manually marked known disappear from practice until explicitly
+  selected for practice again. Contextual clues disambiguate practice prompts.
+- The German pilot grammatical table coverage described below is accepted.
+- Annotation corrections happen in editable text files followed by validation
+  and reimport. An in-reader annotation editor is not required.
 - Reliable recall makes an entry less frequent in adaptive practice. Knowledge
   and practice history stay per book.
 - All user-invokable Python tools offer short and long option forms, including
@@ -118,9 +129,6 @@ user approves this document.
   has received the same audit.
 - Distinguish unreviewed, known, and to-practise entries. Track practice by entry
   and direction. Detailed behaviour is specified below.
-- Use strict stored answer targets with whitespace/Unicode normalization;
-  capitalization and diacritics remain significant. Do not accept a different
-  word because it is a synonym. This is an explicit proposed grading default.
 
 ## Components and stored artifacts
 
@@ -144,7 +152,10 @@ Three file groups have separate roles:
 - `book.progress.sqlite3`: mutable reading position, selection states, practice
   events, and scheduling state for this book.
 
-The editable interchange format is a versioned ZIP of JSON/JSON Lines files.
+The authoritative editable annotations are UTF-8 JSON/JSON Lines text files in
+a versioned directory structure. A ZIP of those same files is the transport
+format for exchanging results with an LLM. Validate and ingest accept either
+the extracted directory or the ZIP, under the same format and validation rules.
 The compiled SQLite database is for runtime use, not something the LLM must
 construct. SQLite provides indexed lookups without loading every occurrence
 and every table into browser memory. The server queries one chapter/entry at
@@ -242,7 +253,7 @@ references to the single stored record. Contradictory definitions for the same
 paradigm identity are validation errors, not candidates for arbitrary merging.
 Tables are structured data, not HTML supplied by the LLM.
 
-### Proposed German table baseline
+### Accepted German pilot table scope
 
 This is the pilot's language-specific profile, not a schema limitation. Other
 languages provide the grammatical categories and tables relevant to them using
@@ -302,6 +313,14 @@ the result to the source hash/extraction version and records counts, language
 pair, format version, and preparation provenance. Provenance may report the
 user-chosen model/environment, without embedding credentials.
 
+Corrections do not require editing SQLite or repeating whole-book LLM analysis.
+The user extracts the response if necessary, edits its text annotation records,
+then validates and ingests that directory to rebuild the compiled index.
+Keep source IDs and source identity intact. Validation derives/checks record
+counts and reports any changed entry identities that need progress migration.
+Document this workflow with an example translation or grammatical-form fix.
+The text files remain authoritative after successful ingestion.
+
 Instructions require contextually chosen senses and detection of expressions
 and split constructions. Bulk filling every token with a generic dictionary
 translation, placeholder grammar, or an unanalysed status does not meet the
@@ -332,7 +351,7 @@ never loaded as validation authority.
 
 Validation covers, in order:
 
-1. Container integrity, bounded file/record sizes, allowed members, duplicate
+1. ZIP/directory integrity, bounded file/record sizes, allowed members, duplicate
    paths/JSON keys, encoding, and supported format version. Reject path escape,
    symlinks, corrupt/truncated records, and nonfinite JSON values.
 2. Strict record schemas: types, required fields, enums, nonempty content, ID
@@ -454,17 +473,23 @@ recall history remains separate. New books begin independently.
 ## Typed answers, feedback, and scheduling
 
 Each card specifies the target language and whether it expects a verb infinitive,
-noun dictionary form, or complete phrase. Use the original word/phrase sense
-from the book. For verbs, a stored infinitive is an accepted canonical answer;
-inflected production is not required as a hidden test of conjugation.
+noun dictionary form with article/gender, or complete phrase. Use the original
+word/phrase sense from the book. For verbs, a stored infinitive is an accepted
+canonical answer; inflected production is not required as a hidden test of
+conjugation.
 
-Proposed default: normalize NFC, trim outer whitespace, and collapse repeated
-internal whitespace. Preserve case, accents, umlauts, and the distinction
+Accepted checking rule: normalize NFC, trim outer whitespace, and collapse
+repeated internal whitespace. Preserve case, accents, umlauts, and the distinction
 between German sharp s and `ss`. Store the exact accepted target and explicitly
 defined orthographic variants; a meaning-equivalent synonym is not a variant.
-For noun cards, state whether the article is required; the initial default is
-the lemma without a required article, with the correctly gendered article also
-accepted. Feedback shows the dictionary form and article where applicable.
+Noun practice includes article/gender according to the target language. German
+noun production requires the correctly gendered article plus dictionary noun,
+for example `der Wald`; a bare `Wald` is incomplete. A wrong or missing required
+article is incorrect. Where the language has grammatical gender but no articles,
+the language profile supplies an explicit labelled gender response alongside
+the typed noun. Languages without grammatical gender do not invent one.
+Prompts, stored answer targets, feedback, and scheduling cover the whole noun
+answer; feedback shows the dictionary form and relevant article/gender.
 
 In source-to-base practice, the prompt is the source-language entry and the
 target is its canonical base-language translation from the index. In
@@ -477,7 +502,8 @@ the entry's language rather than universally applying German rules.
 Ambiguous prompts show the base-language contextual gloss and book/chapter cue;
 offer the source sentence with the target and all linked components blanked.
 Do not require the learner to guess which of several identical prompts was
-selected, or expose the target through an unblanked separable particle.
+selected, or expose the target through an unblanked separable particle. For noun
+production, mask the target article and explicit target-gender labels as well.
 
 Check locally on submit. A wrong answer shows the expected target and retains
 the attempt as incorrect. Revealing/skipping is not a successful recall. Only
@@ -559,7 +585,7 @@ Common options work at the root and subcommand level.
 | `-s`, `--source-language` | Preparation source language; use EPUB metadata when unambiguous, otherwise require a value. |
 | `-t`, `--base-language` | Preparation base language, such as `cs`. |
 | `-o`, `--output` | Preparation ZIP, ingestion index, or optional validation report according to command. |
-| `-r`, `--response` | Returned LLM response package for validation/ingestion. |
+| `-r`, `--response` | Returned LLM response ZIP or editable directory for validation/ingestion. |
 | `-i`, `--index` | Compiled index for validation/serving. |
 | `-u`, `--user-data` | Progress database; defaults to a book-specific sibling file next to the index. |
 | `-p`, `--port` | Local server port. |
@@ -615,7 +641,7 @@ while preserving the documented format and behaviour.
 
 ## Verification and acceptance evidence
 
-The implementation plan must map every R01-R19 requirement and the approved
+The implementation plan must map every R01-R24 requirement and the approved
 design defaults to checks. Meaningful fixture
 tests, integration checks, and real browser/platform evidence have different
 roles; none substitutes for the other.
@@ -645,7 +671,12 @@ Required automated checks:
   per-sense/per-book state, chapter union behaviour, and safe failed reimport.
 - Both directions, canonical/infinitive answer targets, permitted orthographic
   variants, wrong synonyms, case/diacritic errors under the approved grading
-  policy, blank answers, reveals, retries, and ambiguous-prompt masking.
+  policy, required noun articles/gender, wrong/missing noun articles or gender,
+  blank answers, reveals, retries, and ambiguous-prompt/article masking.
+- Edit an annotation text file, validate the extracted response directory,
+  ingest it, and verify the corrected translation/form in the reader without
+  another LLM run. ZIP and directory ingestion enforce equivalent validation,
+  and failed corrections preserve the previous index and progress.
 - Random rounds, adaptive correct/error transitions and decreasing frequency,
   separate direction histories, due/extra practice, empty/single-entry pools,
   and persistence across restarts with deterministic clock/random tests.
