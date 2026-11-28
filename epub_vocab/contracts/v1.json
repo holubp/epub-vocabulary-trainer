@@ -1,0 +1,1253 @@
+{
+  "manifest": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — manifest",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "enum": [
+          "epub-vocab-response-1"
+        ]
+      },
+      "book_sha256": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      },
+      "source_sha256": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      },
+      "extraction_version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 150
+      },
+      "segmentation_version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 150
+      },
+      "source_language": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+      },
+      "base_language": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+      },
+      "lineage": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "counts": {
+        "type": "object",
+        "properties": {
+          "surfaces": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "grammar": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "lexemes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "senses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "components": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "phrases": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "phrase-uses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "reviewed-blocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          },
+          "practice": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777216
+          }
+        },
+        "required": [
+          "surfaces",
+          "grammar",
+          "lexemes",
+          "senses",
+          "groups",
+          "components",
+          "phrases",
+          "phrase-uses",
+          "reviewed-blocks",
+          "practice"
+        ],
+        "additionalProperties": false
+      },
+      "provenance": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "speed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "model",
+          "effort",
+          "speed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "version",
+      "book_sha256",
+      "source_sha256",
+      "extraction_version",
+      "segmentation_version",
+      "source_language",
+      "base_language",
+      "lineage",
+      "counts",
+      "provenance"
+    ],
+    "additionalProperties": false
+  },
+  "profiles": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — profiles",
+    "type": "object",
+    "properties": {
+      "languages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "language": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+            },
+            "genders": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "minItems": 0,
+              "maxItems": 32,
+              "uniqueItems": true
+            },
+            "noun_article": {
+              "type": "string",
+              "enum": [
+                "required",
+                "optional",
+                "none"
+              ]
+            },
+            "infinitive": {
+              "type": "boolean"
+            },
+            "verb_forms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+              },
+              "minItems": 1,
+              "maxItems": 32,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "language",
+            "genders",
+            "noun_article",
+            "infinitive",
+            "verb_forms"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 1,
+        "maxItems": 64
+      }
+    },
+    "required": [
+      "languages"
+    ],
+    "additionalProperties": false
+  },
+  "surfaces": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — surfaces",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "block": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "start": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 16777216
+      },
+      "end": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 16777216
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "lexical",
+          "punctuation",
+          "space"
+        ]
+      },
+      "language": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+      }
+    },
+    "required": [
+      "id",
+      "block",
+      "start",
+      "end",
+      "kind",
+      "language"
+    ],
+    "additionalProperties": false
+  },
+  "grammar": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — grammar",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "language": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+      },
+      "forms": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "maxProperties": 64
+      },
+      "features": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "maxProperties": 64
+      },
+      "number": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "singular",
+          "plural_only",
+          "other",
+          null
+        ]
+      },
+      "article": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "gender": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "irregular": {
+        "type": "string",
+        "enum": [
+          "regular",
+          "irregular",
+          "not_applicable",
+          "unknown"
+        ]
+      },
+      "note": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 1000
+      },
+      "unavailable": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "maxProperties": 64
+      }
+    },
+    "required": [
+      "id",
+      "language",
+      "forms",
+      "features",
+      "number",
+      "article",
+      "gender",
+      "irregular",
+      "note",
+      "unavailable"
+    ],
+    "additionalProperties": false
+  },
+  "lexemes": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — lexemes",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "language": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+      },
+      "lemma": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "pos": {
+        "type": "string",
+        "enum": [
+          "ADJ",
+          "ADP",
+          "ADV",
+          "AUX",
+          "CCONJ",
+          "DET",
+          "INTJ",
+          "NOUN",
+          "NUM",
+          "PART",
+          "PRON",
+          "PROPN",
+          "SCONJ",
+          "VERB",
+          "X"
+        ]
+      },
+      "grammar": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      }
+    },
+    "required": [
+      "id",
+      "language",
+      "lemma",
+      "pos",
+      "grammar"
+    ],
+    "additionalProperties": false
+  },
+  "senses": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — senses",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "lexeme": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "gloss": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "translation": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "eligibility": {
+        "type": "string",
+        "enum": [
+          "practice",
+          "lookup_only",
+          "unresolved"
+        ]
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "grammatical",
+          "phrase_component",
+          "proper_name",
+          "source_anomaly",
+          "uncertain",
+          null
+        ]
+      },
+      "related_phrase": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "targets": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "source": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "minItems": 0,
+            "maxItems": 16,
+            "uniqueItems": true
+          },
+          "base": {
+            "type": "object",
+            "properties": {
+              "form": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "article": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "gender": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "variants": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "minItems": 0,
+                "maxItems": 16,
+                "uniqueItems": true
+              },
+              "pos": {
+                "type": "string",
+                "enum": [
+                  "NOUN",
+                  "VERB",
+                  "OTHER"
+                ]
+              },
+              "number": {
+                "type": "string",
+                "enum": [
+                  "singular",
+                  "plural_only",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "form",
+              "article",
+              "gender",
+              "variants",
+              "pos"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "source",
+          "base"
+        ],
+        "additionalProperties": false
+      },
+      "meaning": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "id",
+      "lexeme",
+      "gloss",
+      "translation",
+      "eligibility",
+      "reason",
+      "related_phrase",
+      "targets"
+    ],
+    "additionalProperties": false
+  },
+  "groups": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — groups",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "surfaces": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 1,
+        "maxItems": 256,
+        "uniqueItems": true
+      },
+      "components": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 1,
+        "maxItems": 256,
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "id",
+      "surfaces",
+      "components"
+    ],
+    "additionalProperties": false
+  },
+  "components": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — components",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "lexeme": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "sense": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "surface_roles": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+        },
+        "maxProperties": 256
+      },
+      "features": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,79}(?![\\s\\S])"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "maxProperties": 64
+      },
+      "note": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 1000
+      }
+    },
+    "required": [
+      "id",
+      "lexeme",
+      "sense",
+      "surface_roles",
+      "features",
+      "note"
+    ],
+    "additionalProperties": false
+  },
+  "phrases": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — phrases",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "lemma": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "gloss": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "translation": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "eligibility": {
+        "type": "string",
+        "enum": [
+          "practice",
+          "lookup_only",
+          "unresolved"
+        ]
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "grammatical",
+          "phrase_component",
+          "proper_name",
+          "source_anomaly",
+          "uncertain",
+          null
+        ]
+      },
+      "targets": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "source": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "minItems": 0,
+            "maxItems": 16,
+            "uniqueItems": true
+          },
+          "base": {
+            "type": "object",
+            "properties": {
+              "form": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "article": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "gender": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "variants": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "minItems": 0,
+                "maxItems": 16,
+                "uniqueItems": true
+              },
+              "pos": {
+                "type": "string",
+                "enum": [
+                  "NOUN",
+                  "VERB",
+                  "OTHER"
+                ]
+              },
+              "number": {
+                "type": "string",
+                "enum": [
+                  "singular",
+                  "plural_only",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "form",
+              "article",
+              "gender",
+              "variants",
+              "pos"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "source",
+          "base"
+        ],
+        "additionalProperties": false
+      },
+      "meaning": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "id",
+      "lemma",
+      "gloss",
+      "translation",
+      "eligibility",
+      "reason",
+      "targets"
+    ],
+    "additionalProperties": false
+  },
+  "phrase-uses": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — phrase-uses",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "phrase": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "surfaces": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 1,
+        "maxItems": 256,
+        "uniqueItems": true
+      },
+      "components": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 1,
+        "maxItems": 256,
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "id",
+      "phrase",
+      "surfaces",
+      "components"
+    ],
+    "additionalProperties": false
+  },
+  "reviewed-blocks": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — reviewed-blocks",
+    "type": "object",
+    "properties": {
+      "block": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      }
+    },
+    "required": [
+      "block"
+    ],
+    "additionalProperties": false
+  },
+  "practice": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — practice",
+    "type": "object",
+    "properties": {
+      "entry_type": {
+        "type": "string",
+        "enum": [
+          "sense",
+          "phrase"
+        ]
+      },
+      "entry_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "source_to_base",
+          "base_to_source"
+        ]
+      },
+      "example_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "context": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "block": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777216
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777216
+            }
+          },
+          "required": [
+            "block",
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 1,
+        "maxItems": 32
+      },
+      "mask": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 0,
+        "maxItems": 256,
+        "uniqueItems": true
+      },
+      "dependents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 0,
+        "maxItems": 256,
+        "uniqueItems": true
+      },
+      "prompt": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+          },
+          "cue": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "text",
+          "language",
+          "cue"
+        ],
+        "additionalProperties": false
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canonical": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "minItems": 0,
+            "maxItems": 16,
+            "uniqueItems": true
+          },
+          "language": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![\\s\\S])"
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "gender_required": {
+            "type": "boolean"
+          },
+          "form": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "canonical",
+          "variants",
+          "language",
+          "gender",
+          "gender_required",
+          "form"
+        ],
+        "additionalProperties": false
+      },
+      "learning_fingerprint": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      },
+      "prompt_revision": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      }
+    },
+    "required": [
+      "entry_type",
+      "entry_id",
+      "direction",
+      "example_id",
+      "context",
+      "mask",
+      "dependents",
+      "prompt",
+      "answer",
+      "learning_fingerprint",
+      "prompt_revision"
+    ],
+    "additionalProperties": false
+  },
+  "practice-intents": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "EPUB Vocabulary Trainer v1 — compact practice intent",
+    "type": "object",
+    "properties": {
+      "entry_type": {
+        "type": "string",
+        "enum": [
+          "sense",
+          "phrase"
+        ]
+      },
+      "entry_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "example_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+      },
+      "context": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "block": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777216
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16777216
+            }
+          },
+          "required": [
+            "block",
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 1,
+        "maxItems": 32
+      },
+      "dependents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,119}(?![\\s\\S])"
+        },
+        "minItems": 0,
+        "maxItems": 256,
+        "uniqueItems": true
+      },
+      "source_cue": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 1000
+      },
+      "base_cue": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 1000
+      }
+    },
+    "required": [
+      "entry_type",
+      "entry_id",
+      "example_id",
+      "context",
+      "dependents",
+      "source_cue",
+      "base_cue"
+    ],
+    "additionalProperties": false
+  }
+}

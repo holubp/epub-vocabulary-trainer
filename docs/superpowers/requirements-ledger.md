@@ -1,13 +1,12 @@
 # EPUB vocabulary reader: requirements ledger
 
-Updated: 2026-11-27. Stage: compact-grammar/two-pass revision after Astra reviews;
-overall design approval pending.
-Owner: controller. Product implementation has not started.
+Updated 2026-11-28. T01–T02 passed on Android/Termux. T03 passed on the full private pilot. The real-book Android loopback test passed. Native browser, offline and additional platform checks remain open.
+Owner: controller. See the [active goal checkpoint](goals/2026-11-27-epub-vocabulary-trainer.md).
 
 ## Confirmed requirements
 
-These are confirmed requirements. Overall design approval, implementation,
-and product verification remain pending.
+These are the confirmed requirements. The goal checkpoint records verification
+status and outstanding acceptance evidence.
 
 | ID | Requirement |
 | --- | --- |
@@ -23,11 +22,11 @@ and product verification remain pending.
 | R10 | Laptop, tablet, and phone support with mouse/touchpad, keyboard, and touch/gestures. |
 | R11 | Local Python server; browser connects to localhost on the same device. |
 | R12 | Support Android, Windows including Cygwin, and Linux. |
-| R13 | Separate Python preparation tool produces a package for a user-chosen LLM, usable in a chat environment or Codex; include instructions, output specification/schema, and validation requirements. |
-| R14 | Process the entire book in one go, rather than user-managed chapter batches. LLM tool execution and file generation in Codex or chat are allowed. Complete book preparation precedes offline reading/practice. |
+| R13 | Separate Python preparation tool produces a package for the user’s chosen Codex model, including instructions, output specification/schema, and standalone validation. |
+| R14 | Process the entire book in one user-started Codex job. Local tool execution, file generation, internal batches and checkpoints are allowed. Complete book preparation precedes offline reading/practice. |
 | R15 | Python validates returned annotation/index data during ingestion. Server is launched from the command line with a particular EPUB and its index. |
 | R16 | Every user-invokable Python tool provides short and long option forms, including help, verbose, and debug modes. |
-| R17 | Target pilot scale: Myrk by Michael Peinkofer; publisher lists 496 pages. Actual EPUB/token counts and full-book processing feasibility remain unverified. |
+| R17 | Target pilot scale: Myrk by Michael Peinkofer; publisher lists 496 pages. Detailed source measurements stay private. |
 | R18 | Vocabulary knowledge and practice history are scoped per book. |
 | R19 | Individual words and whole phrases can be saved separately; either or both can be practised. |
 | R20 | Strict answer checking for spelling, capitalization, and diacritics; whitespace/Unicode normalization as proposed is accepted. |
@@ -85,10 +84,10 @@ and product verification remain pending.
   checking, noun article/gender, known-entry exclusion, contextual prompt clues,
   then-proposed table coverage, and corrections in editable text annotations.
   The later compact-grammar requirement supersedes that table coverage.
-- Pending: actual large-book spike/validation; a model producing a complete,
-  linguistically correct index in one job has not been demonstrated.
-- Reader approach is selected; the current design requires re-review and
-  overall approval before implementation planning under brainstorming.
+- Codex was selected for preparation and completed a private excerpt first.
+  The separate whole-book pilot used one Codex goal with user-directed pauses
+  and resumptions. The user authorized reader and trainer development in
+  parallel with annotation. Real-book ingestion followed the full-book gate.
 - Full draft: specs/2026-11-26-epub-vocabulary-reader-design.md. It marks
   remaining controller-proposed defaults explicitly. It covers
   preparation/index contracts, whole-book feasibility, validation limits,
@@ -135,11 +134,14 @@ and product verification remain pending.
   .superpowers/brainstorm/10754-1795726623/content/reader-and-practice.html.
 - Publisher source for R17:
   https://www.piper.de/buecher/myrk-isbn-978-3-492-60259-4-ebook
-- No dependencies installed, product code written, or product checks run.
+- T01 implemented and verified locally; the checkpoint records synthetic, Unicode and package verification. No third-party dependencies were installed.
 - Preview checks: Node JavaScript syntax check and authenticated localhost
   HTTP fetch passed; user reviewed and accepted the layout.
-- Next: user reviews the corrected design and its proposed policy defaults
-  for overall approval. If approved,
-  invoke superpowers:writing-plans before any product implementation. No
-  product code or dependencies yet. Full-book LLM feasibility and native
-  platform evidence remain pending implementation/acceptance work.
+- Plan: [implementation plan](plans/2026-11-27-epub-vocabulary-trainer.md).
+  T01–T03 cover extraction, Codex package, validation and the one-job full-book
+  gate. T04–T09 cover ingestion, reader and learner state. T10–T11 cover
+  browser and native-platform acceptance.
+- T02 passed local and portable package checks. T03 passed both validators and
+  independent linguistic review on the same complete private response.
+- The [goal checkpoint](goals/2026-11-27-epub-vocabulary-trainer.md) tracks the
+  measured real-book runtime and the remaining browser and platform acceptance.

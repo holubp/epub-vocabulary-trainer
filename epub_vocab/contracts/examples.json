@@ -1,0 +1,153 @@
+[
+  {
+    "label": "Split verb: Lesen Sie vor.",
+    "stream": "groups",
+    "valid": true,
+    "record": {
+      "id": "split",
+      "surfaces": [
+        "w-lesen",
+        "w-vor"
+      ],
+      "components": [
+        "c-vorlesen"
+      ]
+    }
+  },
+  {
+    "label": "The same conjugated verb keeps finite verb and particle roles.",
+    "stream": "components",
+    "valid": true,
+    "record": {
+      "id": "c-vorlesen",
+      "lexeme": "l-vorlesen",
+      "sense": "m-vorlesen",
+      "surface_roles": {
+        "w-lesen": "finite",
+        "w-vor": "particle"
+      },
+      "features": {
+        "mood": "imperative",
+        "person": "polite"
+      },
+      "note": "Pokyn, odlučitelná předpona."
+    }
+  },
+  {
+    "label": "Shared and irregular: vorlesen.",
+    "stream": "grammar",
+    "valid": true,
+    "record": {
+      "id": "g-vorlesen",
+      "language": "de",
+      "forms": {
+        "infinitive": "vorlesen",
+        "present_1sg": "lese vor",
+        "past_1sg": "las vor",
+        "past_participle": "vorgelesen",
+        "perfect_auxiliary": "haben"
+      },
+      "features": {
+        "separable": "yes"
+      },
+      "number": null,
+      "article": null,
+      "gender": null,
+      "irregular": "irregular",
+      "note": "Silné sloveso las, gelesen.",
+      "unavailable": {}
+    }
+  },
+  {
+    "label": "French fused surface: J’aime has one range shared by two analyses.",
+    "stream": "groups",
+    "valid": true,
+    "record": {
+      "id": "fused",
+      "surfaces": [
+        "w-jaime"
+      ],
+      "components": [
+        "c-je",
+        "c-aimer"
+      ]
+    }
+  },
+  {
+    "label": "Japanese without spaces: first word of 猫は本を読む。",
+    "stream": "surfaces",
+    "valid": true,
+    "record": {
+      "id": "w-neko",
+      "block": "b-japanese",
+      "start": 0,
+      "end": 1,
+      "kind": "lexical",
+      "language": "ja"
+    }
+  },
+  {
+    "label": "Independently savable idiom with a Czech equivalent.",
+    "stream": "phrases",
+    "valid": true,
+    "record": {
+      "id": "p-korb",
+      "lemma": "jemandem einen Korb geben",
+      "gloss": "Odmítnout nabídku nebo nápadníka.",
+      "translation": "dát někomu košem",
+      "eligibility": "practice",
+      "reason": null,
+      "targets": {
+        "source": [],
+        "base": {
+          "form": "dát někomu košem",
+          "pos": "VERB",
+          "gender": null,
+          "article": null,
+          "variants": []
+        }
+      }
+    }
+  },
+  {
+    "label": "Select one example for both directions; tools calculate masks, targets and fingerprints.",
+    "stream": "practice-intents",
+    "valid": true,
+    "record": {
+      "entry_type": "sense",
+      "entry_id": "m-vorlesen",
+      "example_id": "split",
+      "context": [
+        {
+          "block": "b-demo",
+          "start": 0,
+          "end": 14
+        }
+      ],
+      "dependents": [],
+      "source_cue": "Mit Stimme für andere.",
+      "base_cue": "Text nahlas pro posluchače."
+    }
+  },
+  {
+    "label": "An empty group has no displayed word and fails its schema.",
+    "stream": "groups",
+    "valid": false,
+    "record": {
+      "id": "invalid-group",
+      "surfaces": [],
+      "components": [
+        "c-je"
+      ]
+    }
+  },
+  {
+    "label": "A placeholder field is rejected rather than used to mark the book complete.",
+    "stream": "reviewed-blocks",
+    "valid": false,
+    "record": {
+      "block": "b-demo",
+      "complete": true
+    }
+  }
+]

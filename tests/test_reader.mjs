@@ -1,0 +1,392 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const script = readFileSync(new URL('../epub_vocab/web/reader.js', import.meta.url), 'utf8');
+const chapters = [
+  {id: 'c00001', label: 'First', status: 'complete'},
+  {id: 'c00002', label: 'Second', status: 'complete'},
+];
+
+function reader(lookup = null, {
+  state = null, scope = 'book-1', pathname = '/', search = '', blocks = [], blockTop = 340, vocabulary = [], wholeVocabulary = [], study = false,
+} = {}) {
+  const elements = new Map();
+  const scroll = [];
+  function element(tag) {
+    const classes = new Set();
+    return {
+      tag, children: [], dataset: {}, attrs: {}, value: '',
+      showModal() { this.open = true; },
+      close() { this.open = false; this.listeners.get('close')?.(); },
+      setAttribute(name, value) { this.attrs[name] = value; },
+      focus() { document.activeElement = this; },
+      scrollIntoView() {},
+      contains(node) { return node === this || this.children.some(child => child.contains?.(node)); },
+      selectedIndex: 0,
+      listeners: new Map(),
+      classList: { contains: name => classes.has(name), remove: name => classes.delete(name),
+                   add: name => classes.add(name) },
+      addEventListener(name, handler) { this.listeners.set(name, handler); },
+      getBoundingClientRect() {
+        const height = window.innerWidth >= 650 ? 240
+          : elements.get('#passage')?.dataset.textSize === '3' ? 220 : 200;
+        return this.id ? { top: blockTop, bottom: blockTop + height, height } : { bottom: 60 };
+      },
+      querySelectorAll() { return []; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+    };
+  }
+  const window = {
+    ...element(), innerWidth: 400, location: { search, pathname }, scrollTo() {},
+    getSelection: () => ({ isCollapsed: true }),
+    scrollBy(_x, y) { scroll.push(y); },
+    setTimeout(callback) { return setImmediate(callback); },
+    history: {
+      state, replaceState(value) { this.state = value; },
+      pushState(value, _title, address) { this.state = value; window.location.search = address.slice(pathname.length); },
+    },
+  };
+  const document = {
+    ...element(),
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, element());
+      return elements.get(selector);
+    },
+    createElement: element,
+    createDocumentFragment: element,
+    createTextNode: textContent => ({ textContent }),
+  };
+  const paths = [];
+  const selectionRequests = [];
+  const positionWrites = [];
+  async function fetch(path, options) {
+    paths.push(path);
+    if (pathname !== '/' && path.startsWith(pathname)) path = '/' + path.slice(pathname.length);
+    if (path === '/api/position' && options?.method === 'PUT') {
+      positionWrites.push(JSON.parse(options.body));
+    }
+    if (path === '/api/selection') {
+      const selection = JSON.parse(options.body);
+      selectionRequests.push(selection);
+      return { ok: true, json: async () => ({...selection, revision: 1}) };
+    }
+    const data = path === '/api/book' ? { chapters, position_scope: scope, study_enabled: study }
+            : path === '/api/position' ? null
+      : path.startsWith('/api/lookup/') ? lookup
+      : path === '/api/vocabulary/all' ? { entries: wholeVocabulary }
+      : path.startsWith('/api/vocabulary/') ? { entries: vocabulary } : { blocks };
+    return { ok: true, json: async () => data };
+  }
+  const app = vm.createContext({ window, document, fetch, clearTimeout, URLSearchParams, Option: class {}, crypto: { randomUUID: () => 'test-operation' } });
+  vm.runInContext(script, app);
+  return { window, document, passage: elements.get('#passage'), paths, elements, app, scroll,
+    selectionRequests, positionWrites };
+}
+
+const nextTick = () => new Promise(resolve => setImmediate(resolve));
+
+function gesture(app, end, { target = null, duration = 240, extraFinger = false,
+                             startX = 300, pointerType = 'touch', cancellation = false,
+                             via = null } = {}) {
+  const base = { pointerType, isPrimary: true, pointerId: 1,
+                 target: { closest: () => target } };
+  const down = { ...base, clientX: startX, clientY: 200, timeStamp: 500 };
+  app.passage.listeners.get('pointerdown')?.(down);
+  if (extraFinger) {
+    app.window.listeners.get('pointerdown')?.({ ...down, isPrimary: false, pointerId: 2 });
+  }
+  if (cancellation) app.window.listeners.get('pointercancel')?.(down);
+  if (via) app.window.listeners.get('pointermove')?.({ ...base, clientX: via[0], clientY: via[1] });
+  app.window.listeners.get('pointerup')?.({
+    ...base, clientX: end[0], clientY: end[1], timeStamp: 500 + duration,
+  });
+}
+
+test('deliberate swipes move between chapters and stop at the book boundary', async () => {
+  const app = reader();
+  await nextTick();
+  gesture(app, [170, 211]);
+  await nextTick();
+  gesture(app, [370, 200]);
+  await nextTick();
+  gesture(app, [370, 200]);
+  await nextTick();
+  assert.deepEqual(app.paths, [
+    '/api/book', '/api/chapters/c00001', '/api/chapters/c00002', '/api/chapters/c00001',
+  ]);
+});
+
+test('scroll, tap, long press, second finger, controls and cancellation leave the chapter in place', async () => {
+  const app = reader();
+  await nextTick();
+  gesture(app, [260, 70]);
+  gesture(app, [170, 211], { via: [291, 150] });
+  gesture(app, [290, 201]);
+  gesture(app, [170, 211], { duration: 950 });
+  gesture(app, [170, 211], { extraFinger: true });
+  gesture(app, [170, 211], { target: {} });
+  gesture(app, [170, 211], { cancellation: true });
+  gesture(app, [170, 211], { pointerType: 'mouse' });
+  gesture(app, [250, 201], { startX: 390 });
+  app.window.getSelection = () => ({ isCollapsed: false });
+  gesture(app, [170, 211]);
+  await nextTick();
+  assert.deepEqual(app.paths, ['/api/book', '/api/chapters/c00001']);
+});
+
+test('lookup displays the printed form and marks its component in the source context', async () => {
+  const readerApp = reader({
+    form: 'auf', analyses: [], phrases: [],
+    context: { language: 'de', direction: 'ltr', segments: [
+      { text: 'Baut', surface: 's1' }, { text: ' im Hof ', surface: null },
+      { text: 'auf', surface: 's7' }, { text: '.', surface: null },
+    ] },
+  });
+  await nextTick();
+  await readerApp.app.showLookup({ dataset: { surface: 's7' }, classList: { add() {} } });
+  const [details] = readerApp.elements.get('#lookup-content').children;
+  const [summary, quote] = details.children;
+  assert.equal(summary.children[1].textContent, 'auf');
+  assert.equal(quote.lang, 'de');
+  assert.equal(quote.children.map(node => node.textContent).join(''), 'Baut im Hof auf.');
+  assert.equal(quote.children[0].tag, 'mark');
+  assert.equal(quote.children[2].className, 'selected-form');
+});
+
+test('external destinations are explicit links and unsafe schemes have no control', async () => {
+  const current = reader();
+  await nextTick();
+  const link = current.app.makeLink({ external_url: 'https://example.invalid/info' });
+  assert.equal(link.tag, 'a');
+  assert.equal(link.href, 'https://example.invalid/info');
+  assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noreferrer noopener');
+  assert.equal(current.app.makeLink({ external_url: 'javascript:void(0)' }), null);
+  assert.ok(current.paths.every(path => path.startsWith('/api/')));
+});
+
+test('refresh restores a position in the same book and ignores a different book identity', async () => {
+  const state = {
+    reading: { scope: 'book-1', chapter: 'c00001', block: 'b1', fraction: 0.25 },
+  };
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
+  const same = reader(null, { state, blocks });
+  const different = reader(null, { state, blocks, scope: 'book-2' });
+  await nextTick();
+  assert.deepEqual(same.scroll, [330]);
+  assert.deepEqual(different.scroll, []);
+});
+
+test('changing chapters records the destination source offset before any scrolling', async () => {
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [], start: 8, end: 10,
+                    boundaries: [8, 9, 10] }];
+  const current = reader(null, { blocks, study: true });
+  await nextTick();
+  await current.app.chooseChapter(1);
+  await nextTick();
+  assert.deepEqual(current.positionWrites.at(-1), { chapter: 'c00002', block: 'b1', offset: 8 });
+  assert.equal(current.window.history.state.reading.block, null);
+  const writes = current.positionWrites.length;
+  current.window.listeners.get('pagehide')();
+  await nextTick();
+  assert.equal(current.positionWrites.length, writes);
+});
+
+test('leaving the page records a browser-history position for the rendered chapter', async () => {
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
+  const current = reader(null, { blocks, blockTop: 20 });
+  await nextTick();
+  current.window.listeners.get('pagehide')();
+  const position = current.window.history.state.reading;
+  assert.equal(position.scope, 'book-1');
+  assert.equal(position.chapter, 'c00001');
+  assert.equal(position.block, 'b1');
+  assert.equal(position.fraction, 0.2);
+});
+
+test('a history entry restores the passage after its chapter is loaded', async () => {
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
+  const current = reader(null, { blocks });
+  await nextTick();
+  current.window.location.search = '?chapter=c00002';
+  current.window.history.state = {
+    reading: { scope: 'book-1', chapter: 'c00002', block: 'b1', fraction: 0.5 },
+  };
+  await current.window.listeners.get('popstate')();
+  assert.deepEqual(current.paths, ['/api/book', '/api/chapters/c00001', '/api/chapters/c00002']);
+  assert.deepEqual(current.scroll, [380]);
+});
+
+test('larger text keeps the visible passage and remains selected after refresh', async () => {
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
+  const current = reader(null, { blocks, blockTop: 20 });
+  await nextTick();
+  current.elements.get('#text-larger')?.listeners.get('click')();
+  assert.equal(current.passage.dataset.textSize, '3');
+  assert.deepEqual(current.scroll, [4]);
+
+  const reopened = reader(null, { blocks, state: current.window.history.state });
+  await nextTick();
+  assert.equal(reopened.passage.dataset.textSize, '3');
+});
+
+test('keyboard focus reaches the open lookup and returns to its originating word', async () => {
+  const blocks = [{
+    id: 'b1', kind: 'p', ancestors: [], segments: [
+      { surface: 's1', runs: [{ text: 'Baut', marks: [] }] },
+    ],
+  }];
+  const current = reader({
+    form: 'Baut', analyses: [], phrases: [], context: { segments: [] },
+  }, { blocks });
+  await nextTick();
+  const word = current.passage.children[0].children[0].children[0];
+  word.closest = () => word;
+  word.focus();
+  await current.app.showLookup(word, true);
+  const dismiss = current.elements.get('#dismiss');
+  const panel = current.elements.get('#lookup');
+  panel.append(dismiss);
+  assert.equal(word.attrs['aria-expanded'], 'true');
+
+  let prevented = false;
+  current.passage.listeners.get('keydown')({
+    target: word, key: 'Tab', preventDefault: () => { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(current.document.activeElement, dismiss);
+  panel.listeners.get('keydown')({
+    target: dismiss, key: 'Tab', shiftKey: true, preventDefault() {},
+  });
+  assert.equal(current.document.activeElement, word);
+
+  dismiss.focus();
+  current.document.listeners.get('keydown')({ key: 'Escape' });
+  assert.equal(current.document.activeElement, word);
+  assert.equal(word.attrs['aria-expanded'], 'false');
+  assert.equal(dismiss.hidden, true);
+
+  await current.app.showLookup(word, true);
+  current.document.listeners.get('click')({ target: { closest: () => null } });
+  assert.equal(dismiss.hidden, true);
+});
+
+test('chapter vocabulary opens the current chapter and filters distinct entries by translation', async () => {
+  const current = reader(null, { vocabulary: [
+    { lemma: 'Hof', language: 'de', article: 'der', translation: 'dvůr', kind: 'sense' },
+    { lemma: 'im Hof', language: 'de', translation: 'na dvoře', kind: 'phrase' },
+  ] });
+  await nextTick();
+  await current.elements.get('#chapter-vocabulary')?.listeners.get('click')();
+  assert.equal(current.paths.at(-1), '/api/vocabulary/c00001');
+  assert.equal(current.elements.get('#vocabulary').open, true);
+  const list = current.elements.get('#vocabulary-list');
+  assert.equal(list.children.length, 2);
+  const filter = current.elements.get('#vocabulary-filter');
+  filter.value = 'dvoře';
+  filter.listeners.get('input')();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[0].textContent, 'im Hof');
+});
+
+test('whole-book scope searches entries beyond the current chapter', async () => {
+  const entries = [
+    { lemma: 'Hof', article: 'der', translation: 'dvůr', kind: 'sense' },
+    ...Array.from({ length: 100 }, (_, i) => ({ lemma: 'Wort ' + i, kind: 'sense' })),
+    { lemma: 'Wald', article: 'der', translation: 'les', kind: 'sense' },
+  ];
+  const current = reader(null, { vocabulary: [entries[0]], wholeVocabulary: entries });
+  await nextTick();
+  await current.elements.get('#chapter-vocabulary').listeners.get('click')();
+  const scope = current.elements.get('#vocabulary-scope');
+  assert.ok(scope);
+  scope.value = 'all';
+  await scope.listeners.get('change')();
+  assert.equal(current.paths.at(-1), '/api/vocabulary/all');
+  const list = current.elements.get('#vocabulary-list');
+  assert.equal(list.children.length, 100);
+  const more = current.elements.get('#more-vocabulary');
+  assert.equal(more.hidden, false);
+  more.listeners.get('click')();
+  assert.equal(list.children.length, 102);
+  const filter = current.elements.get('#vocabulary-filter');
+  filter.value = 'les';
+  filter.listeners.get('input')();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[0].textContent, 'der Wald');
+});
+
+test('choosing a vocabulary term jumps to its occurrence and opens lookup', async () => {
+  const blocks = [{
+    id: 'b1', kind: 'p', ancestors: [], segments: [
+      { surface: 's1', runs: [{ text: 'Baut', marks: [] }] },
+    ],
+  }];
+  const entry = {
+    lemma: 'aufbauen', kind: 'sense', translation: 'postavit',
+    location: { chapter: 'c00002', surface: 's1' },
+  };
+  const current = reader({
+    form: 'Baut', analyses: [], phrases: [], context: { segments: [] },
+  }, { blocks, vocabulary: [entry] });
+  await nextTick();
+  await current.elements.get('#chapter-vocabulary').listeners.get('click')();
+  const term = current.elements.get('#vocabulary-list').children[0].children[0];
+  await term.listeners.get('click')?.();
+  assert.equal(current.elements.get('#vocabulary').open, false);
+  assert.equal(current.window.location.search, '?chapter=c00002');
+  assert.deepEqual(current.paths.slice(-2), ['/api/chapters/c00002', '/api/lookup/s1']);
+  assert.equal(current.document.activeElement.dataset.surface, 's1');
+});
+
+test('clicking a trainable translation saves precisely its sense', async () => {
+  const current = reader({
+    form: 'Baut', phrases: [], context: { segments: [] },
+    analyses: [{
+      id: 'm-build', kind: 'sense', lemma: 'aufbauen', translation: 'postavit', trainable: true,
+      state: 'unreviewed', surfaces: ['s1'],
+    }],
+  }, { study: true });
+  await nextTick();
+  await current.app.showLookup({ dataset: { surface: 's1' }, classList: { add() {} } });
+  const [, definition] = current.elements.get('#lookup-content').children;
+  const translation = definition.children.find(node => node.textContent === 'postavit');
+  assert.equal(translation.tag, 'button');
+  await translation.listeners.get('click')();
+  assert.deepEqual(current.selectionRequests, [{
+    kind: 'sense', id: 'm-build', state: 'to_practise', operation: 'test-operation',
+  }]);
+});
+
+test('viewport width changes keep the saved source location in view', async () => {
+  const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
+  const state = { reading: { scope: 'book-1', chapter: 'c00001', block: 'b1', fraction: 0.25 } };
+  const current = reader(null, { state, blocks });
+  await nextTick();
+  current.window.innerWidth = 650;
+  current.window.listeners.get('resize')?.();
+  await nextTick();
+  assert.deepEqual(current.scroll, [330, 340]);
+});
+
+test('whole-book vocabulary from the overview sorts headwords and keeps the book URL', async () => {
+  const current = reader(null, {
+    pathname: '/books/id/', search: '?vocabulary=all', study: true,
+    wholeVocabulary: [
+      { lemma: 'Wald', article: 'der', kind: 'sense' },
+      { lemma: 'Bein', article: 'das', kind: 'sense' },
+      { lemma: 'Apfel', article: 'der', kind: 'sense' },
+    ],
+  });
+  await nextTick();
+  assert.ok(current.paths.includes('/books/id/api/vocabulary/all'));
+  assert.equal(current.elements.get('#book-overview').href, '/books/id/');
+  assert.equal(current.elements.get('#vocabulary').open, true);
+  const names = current.elements.get('#vocabulary-list').children.map(row => row.children[0].textContent);
+  assert.deepEqual(names, ['der Apfel', 'das Bein', 'der Wald']);
+  await current.elements.get('#next').listeners.get('click')();
+  assert.equal(current.window.location.search, '?chapter=c00002');
+});

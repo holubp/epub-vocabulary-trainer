@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>EPUB Vocabulary Trainer</title>
+  <link rel="stylesheet" href="/reader.css">
+  <script src="/practice.js" defer></script>
+  <script src="/reader.js" defer></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="book">
+        <span id="book-title">EPUB reader</span>
+        <span class="mode">Draft preview</span>
+        <a id="book-overview" class="overview-link" href="/" hidden>Book overview</a>
+        <div class="text-controls" role="group" aria-label="Reading text size">
+          <button type="button" id="text-smaller" aria-label="Smaller reading text">A−</button>
+          <button type="button" id="text-larger" aria-label="Larger reading text">A+</button>
+        </div>
+        <button type="button" id="return-link" hidden>← Back to reference</button>
+      </div>
+      <nav aria-label="Chapter navigation">
+        <button id="previous" type="button" aria-label="Previous chapter">←</button>
+        <select id="chapters" aria-label="Chapter"></select>
+        <button id="next" type="button" aria-label="Next chapter">→</button>
+      </nav>
+    </div>
+  </header>
+  <main class="layout">
+    <section class="reading" aria-label="Chapter text">
+      <header class="chapter-heading">
+        <p id="coverage" role="status"></p>
+        <h1 id="chapter-title"></h1>
+        <button type="button" id="chapter-vocabulary" aria-haspopup="dialog" disabled>Chapter vocabulary</button>
+        <button type="button" id="practice-open" aria-haspopup="dialog" hidden>Practice</button>
+      </header>
+      <div id="passage"></div>
+    </section>
+    <aside id="lookup" aria-label="Vocabulary lookup">
+      <header class="lookup-top">
+        <h2>Vocabulary</h2>
+        <button type="button" id="dismiss" aria-label="Close vocabulary lookup" hidden>×</button>
+      </header>
+      <div id="lookup-content" aria-live="polite">
+        <p class="hint">Hover over a word or select it to see its meaning.</p>
+      </div>
+    </aside>
+  </main>
+  <dialog id="vocabulary" aria-labelledby="vocabulary-title">
+    <div class="vocabulary-header">
+      <h2 id="vocabulary-title">Chapter vocabulary</h2>
+      <button type="button" id="close-vocabulary" aria-label="Close chapter vocabulary" autofocus>×</button>
+    </div>
+    <label for="vocabulary-scope">Vocabulary scope</label>
+    <select id="vocabulary-scope">
+      <option value="chapter">Current chapter</option>
+      <option value="all">Whole book</option>
+    </select>
+    <label for="vocabulary-filter">Find a word or meaning</label>
+    <input type="search" id="vocabulary-filter">
+    <p id="vocabulary-status" role="status"></p>
+    <ul id="vocabulary-list"></ul>
+    <button type="button" id="more-vocabulary" hidden>Show more</button>
+  </dialog>
+  <dialog id="practice" aria-labelledby="practice-title">
+    <div class="vocabulary-header">
+      <h2 id="practice-title">Practice</h2>
+      <button type="button" id="practice-close" aria-label="Close practice">×</button>
+    </div>
+    <form id="practice-setup">
+      <label for="practice-scope">Scope</label>
+      <select id="practice-scope">
+        <option value="chapter">Current chapter</option>
+        <option value="all">Whole book</option>
+      </select>
+      <label for="practice-direction">Direction</label>
+      <select id="practice-direction"></select>
+      <label for="practice-pool">Vocabulary</label>
+      <select id="practice-pool">
+        <option value="saved">To practise</option>
+        <option value="all_not_known">All words except Known</option>
+      </select>
+      <label for="practice-mode">Mode</label>
+      <select id="practice-mode">
+        <option value="random">Random</option>
+        <option value="adaptive">Adaptive</option>
+      </select>
+      <button type="submit">Start</button>
+    </form>
+    <section id="practice-card" hidden>
+      <h3 id="practice-prompt"></h3>
+      <p id="practice-cue"></p>
+      <div id="practice-context"></div>
+      <form id="practice-answer">
+        <label for="practice-text">Your answer</label>
+        <input id="practice-text" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div id="practice-gender-field" hidden>
+          <label for="practice-gender">Grammatical gender</label>
+          <select id="practice-gender"></select>
+        </div>
+        <div class="practice-actions">
+          <button type="submit">Check</button>
+          <button type="button" id="practice-reveal">Reveal</button>
+          <button type="button" id="practice-skip">Skip</button>
+        </div>
+      </form>
+    </section>
+    <p id="practice-status" role="status"></p>
+    <div class="practice-actions">
+      <button type="button" id="practice-next" hidden>Next</button>
+      <button type="button" id="practice-retry" hidden>Retry submission</button>
+      <button type="button" id="practice-vocabulary" hidden>Open chapter vocabulary</button>
+      <button type="button" id="practice-extra" hidden>Extra practice</button>
+      <button type="button" id="practice-options" hidden>Options</button>
+    </div>
+  </dialog>
+</body>
+</html>

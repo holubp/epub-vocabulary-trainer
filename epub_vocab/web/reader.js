@@ -1,0 +1,894 @@
+'use strict';
+
+const title = document.querySelector('#book-title');
+const overview = document.querySelector('#book-overview');
+const bookPath = window.location.pathname;
+const chapterTitle = document.querySelector('#chapter-title');
+const coverage = document.querySelector('#coverage');
+const passage = document.querySelector('#passage');
+const toolbar = document.querySelector('.toolbar');
+const smallerText = document.querySelector('#text-smaller');
+const largerText = document.querySelector('#text-larger');
+const chapterSelect = document.querySelector('#chapters');
+const previous = document.querySelector('#previous');
+const next = document.querySelector('#next');
+const panel = document.querySelector('#lookup');
+const definitions = document.querySelector('#lookup-content');
+const dismiss = document.querySelector('#dismiss');
+const returnLink = document.querySelector('#return-link');
+const chapterVocabulary = document.querySelector('#chapter-vocabulary');
+const vocabularyDialog = document.querySelector('#vocabulary');
+const vocabularyTitle = document.querySelector('#vocabulary-title');
+const vocabularyScope = document.querySelector('#vocabulary-scope');
+const moreVocabulary = document.querySelector('#more-vocabulary');
+const vocabularyFilter = document.querySelector('#vocabulary-filter');
+const vocabularyStatus = document.querySelector('#vocabulary-status');
+const vocabularyList = document.querySelector('#vocabulary-list');
+const linkHistory = [];
+
+const blocks = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'address', 'hr',
+                        'caption', 'figcaption']);
+const containers = new Set(['figure', 'blockquote', 'ol', 'ul', 'li', 'dl', 'dt', 'dd',
+                            'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
+const containerAttributes = {
+  ol: new Set(['start']), li: new Set(['value']), td: new Set(['rowspan', 'colspan']),
+  th: new Set(['rowspan', 'colspan', 'scope']),
+};
+const marks = new Set([
+  'em', 'strong', 'b', 'i', 'u', 's', 'small', 'sup', 'sub', 'cite', 'q',
+  'code', 'kbd', 'samp', 'abbr', 'dfn', 'mark', 'bdi', 'bdo', 'ruby', 'rt', 'rp',
+]);
+const labels = {
+  present_1sg: 'Present (I)',
+  past_1sg: 'Past (I)',
+  irregular: 'Irregular forms',
+  pos: 'Part of speech',
+};
+const partOfSpeech = {
+  NOUN: 'Noun', VERB: 'Verb', AUX: 'Auxiliary', ADJ: 'Adjective', ADV: 'Adverb',
+  ADP: 'Preposition', PRON: 'Pronoun', DET: 'Determiner', PROPN: 'Proper name',
+  NUM: 'Numeral', PART: 'Particle', CCONJ: 'Conjunction', SCONJ: 'Subordinating conjunction',
+};
+const message = {
+  complete: 'Vocabulary available',
+  partial: 'Vocabulary available for reviewed paragraphs',
+  pending: 'Vocabulary review pending',
+};
+let chapters = [];
+let sourceLanguage = '';
+let baseLanguage = '';
+let wordButtons = [];
+let passageBlocks = [];
+const passageOffsets = new WeakMap();
+let positionWrites = Promise.resolve();
+let queuedPosition = null;
+let shownChapter = null;
+let positionScope = null;
+let studyEnabled = false;
+let textSize = 2;
+let positionUpdatePending = false;
+let chapterVersion = 0;
+let lookupVersion = 0;
+let vocabularyVersion = 0;
+const vocabularyPageSize = 100;
+let vocabularyLimit = vocabularyPageSize;
+let vocabularyEntries = [];
+let pinned = null;
+let displayed = null;
+let highlighted = [];
+let hoverTimer;
+
+function textNode(tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function request(path, options) {
+  const response = await fetch(bookPath + path.slice(1), options);
+  if (!response.ok) throw new Error('This content is unavailable.');
+  return response.json();
+}
+
+function makeRun(run) {
+  let node = document.createTextNode(run.text);
+  for (const mark of [...run.marks].reverse()) {
+    if (!marks.has(mark)) continue;
+    const wrapper = document.createElement(mark);
+    wrapper.append(node);
+    node = wrapper;
+  }
+  if (run.anchor === undefined && !('language' in run) && !('direction' in run)) return node;
+  const target = document.createElement('span');
+  if (run.anchor !== undefined) target.dataset.anchor = run.anchor;
+  if ('language' in run) target.lang = run.language || sourceLanguage;
+  if ('direction' in run) target.dir = run.direction || 'auto';
+  target.append(node);
+  return target;
+}
+
+function renderBlock(block) {
+  if (block.image) {
+    const image = document.createElement('img');
+    image.src = bookPath + 'api/images/' + encodeURIComponent(block.image.id);
+    image.alt = block.image.alt;
+    image.id = block.id;
+    image.tabIndex = -1;
+    image.loading = 'lazy';
+    if (block.boundaries) passageOffsets.set(image, block);
+    return image;
+  }
+  // The reading pane already has a chapter heading.
+  const tag = block.kind === 'h1' ? 'h2' : block.kind;
+  const outer = document.createElement(blocks.has(tag) ? tag : 'p');
+  outer.id = block.id;
+  outer.tabIndex = -1;
+  if (block.boundaries) passageOffsets.set(outer, block);
+  if (block.language) outer.lang = block.language;
+  if (block.direction) outer.dir = block.direction;
+  let activeLink = null;
+  let activeControl = null;
+  const controls = [];
+
+  function followRun(run) {
+    const link = run.link || null;
+    const key = link && JSON.stringify(link);
+    if (key === activeLink) return;
+    if (activeControl) controls.push(activeControl);
+    activeLink = key;
+    activeControl = link && makeLink(link);
+  }
+
+  for (const segment of block.segments) {
+    if (!segment.surface) {
+      for (const run of segment.runs) {
+        followRun(run);
+        outer.append(...controls.splice(0), makeRun(run));
+      }
+      continue;
+    }
+    followRun(segment.runs[0]);
+    outer.append(...controls.splice(0));
+    const word = document.createElement('button');
+    word.type = 'button';
+    word.className = 'word';
+    word.dataset.surface = segment.surface;
+    if (segment.offset !== undefined) word.dataset.offset = String(segment.offset);
+    word.setAttribute('aria-controls', 'lookup');
+    word.setAttribute('aria-expanded', 'false');
+    word.tabIndex = wordButtons.length === 0 ? 0 : -1;
+    wordButtons.push(word);
+    for (const run of segment.runs) {
+      followRun(run);
+      word.append(makeRun(run));
+    }
+    outer.append(word, ...controls.splice(0));
+  }
+  if (activeControl) outer.append(activeControl);
+  return outer;
+}
+
+function renderPassage(chapterBlocks) {
+  const root = document.createDocumentFragment();
+  const opened = [];
+  for (const block of chapterBlocks) {
+    const frames = block.ancestors.filter(frame => containers.has(frame.kind));
+    let shared = 0;
+    while (shared < opened.length && shared < frames.length
+           && opened[shared].id === frames[shared].id) {
+      shared += 1;
+    }
+    opened.length = shared;
+    let parent = opened.at(-1)?.node || root;
+    for (const frame of frames.slice(shared)) {
+      const node = document.createElement(frame.kind);
+      for (const [name, value] of frame.attrs) {
+        if (containerAttributes[frame.kind]?.has(name)) node.setAttribute(name, value);
+      }
+      if (frame.kind === 'table') {
+        const scroller = document.createElement('div');
+        scroller.className = 'table-scroll';
+        scroller.tabIndex = 0;
+        scroller.setAttribute('role', 'group');
+        scroller.setAttribute('aria-label', 'Table');
+        scroller.append(node);
+        parent.append(scroller);
+      } else {
+        parent.append(node);
+      }
+      opened.push({id: frame.id, node});
+      parent = node;
+    }
+    const rendered = renderBlock(block);
+    passageBlocks.push(rendered);
+    parent.append(rendered);
+  }
+  return root;
+}
+
+function pinLookup(word) {
+  if (pinned === word) return;
+  pinned?.setAttribute('aria-expanded', 'false');
+  pinned = word;
+  pinned?.setAttribute('aria-expanded', 'true');
+}
+
+function clearLookup() {
+  clearTimeout(hoverTimer);
+  lookupVersion += 1;
+  pinLookup(null);
+  displayed = null;
+  updateHighlights(null, []);
+  panel.classList.remove('open');
+  dismiss.hidden = true;
+  definitions.replaceChildren(textNode('p', 'Hover over a word or select it to see its meaning.', 'hint'));
+}
+
+function updateHighlights(word, related) {
+  highlighted.forEach(button => button.classList.remove('related', 'current'));
+  highlighted = [];
+  if (!word) return;
+  const ids = new Set(related);
+  for (const button of wordButtons) {
+    if (button === word) {
+      button.classList.add('current');
+      highlighted.push(button);
+    } else if (ids.has(button.dataset.surface)) {
+      button.classList.add('related');
+      highlighted.push(button);
+    }
+  }
+}
+
+function selectionControls(entry, translationButton = null) {
+  const controls = document.createElement('div');
+  controls.className = 'selection-controls';
+  const status = textNode('span', '', 'label');
+  status.setAttribute('role', 'status');
+  const practise = entry.trainable ? translationButton || textNode('button', 'Practise') : null;
+  const known = textNode('button', '');
+  known.type = 'button';
+  const clear = textNode('button', 'Clear');
+  clear.type = 'button';
+
+  function update() {
+    const explanations = {
+      grammatical: 'Grammar reference', phrase_component: 'Part of an expression',
+      proper_name: 'Proper name', source_anomaly: 'Unusual form in the book',
+      uncertain: 'Meaning uncertain',
+    };
+    const reference = entry.related_phrase ? 'See ' + entry.related_phrase
+      : explanations[entry.reason] || 'Lookup only';
+    status.textContent = { known: 'Known', to_practise: 'To practise',
+                           unreviewed: entry.trainable ? '' : reference }[entry.state];
+    known.hidden = entry.state === 'known';
+    known.disabled = false;
+    clear.hidden = entry.state === 'unreviewed';
+    clear.disabled = false;
+    if (practise) practise.disabled = entry.state === 'to_practise';
+  }
+
+  async function setState(state) {
+    if (practise) practise.disabled = true;
+    known.disabled = true;
+    clear.disabled = true;
+    try {
+      const result = await request('/api/selection', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: entry.kind, id: entry.id, state, operation: crypto.randomUUID(),
+        }),
+      });
+      entry.state = result.state;
+      entry.revision = result.revision;
+      update();
+    } catch {
+      update();
+      status.textContent = 'Could not update vocabulary.';
+    }
+  }
+
+  known.textContent = 'Mark known';
+  known.addEventListener('click', () => setState('known'));
+  clear.addEventListener('click', () => setState('unreviewed'));
+  if (practise) {
+    practise.type = 'button';
+    practise.addEventListener('click', () => setState('to_practise'));
+    if (!translationButton) controls.append(practise);
+  }
+  controls.append(known, clear, status);
+  update();
+  return controls;
+}
+
+function definition(entry, isPhrase) {
+  const card = document.createElement('section');
+  card.className = 'definition';
+  const term = textNode('h3', [entry.grammar?.article, entry.lemma].filter(Boolean).join(' '));
+  term.lang = entry.language || sourceLanguage;
+  card.append(term);
+  if (isPhrase) card.append(textNode('p', 'Expression', 'label'));
+  let translationButton = null;
+  if (entry.translation) {
+    const clickable = studyEnabled && entry.trainable;
+    const translation = textNode(clickable ? 'button' : 'p', entry.translation, 'translation');
+    translation.lang = baseLanguage;
+    if (clickable) {
+      translationButton = translation;
+      translation.title = 'Add to practice';
+      translation.setAttribute('aria-label', entry.translation + ', add to practice');
+    }
+    card.append(translation);
+  }
+  if (studyEnabled) card.append(selectionControls(entry, translationButton));
+  if (entry.gloss) card.append(textNode('p', entry.gloss));
+  if (entry.note) card.append(textNode('p', entry.note));
+  if (entry.grammar) {
+    const { forms, features, gender, number, irregular, note } = entry.grammar;
+    const details = document.createElement('details');
+    const fields = {
+      pos: partOfSpeech[entry.pos] || entry.pos,
+      gender, number, ...features, ...entry.features, ...forms,
+    };
+    if (irregular === 'irregular') fields.irregular = 'Yes';
+    const list = document.createElement('dl');
+    for (const [key, value] of Object.entries(fields)) {
+      if (value == null || value === '') continue;
+      list.append(textNode('dt', labels[key] || key.replaceAll('_', ' ')),
+                  textNode('dd', String(value).replaceAll('_', ' ')));
+    }
+    details.className = 'grammar';
+    details.append(textNode('summary', 'Grammar'), list);
+    if (note) details.append(textNode('p', note));
+    card.append(details);
+  }
+  return card;
+}
+
+function sourceContext(data, surface) {
+  const context = document.createElement('details');
+  context.className = 'lookup-source';
+  const summary = document.createElement('summary');
+  const form = textNode('strong', data.form);
+  form.lang = data.context.language || sourceLanguage;
+  summary.append(document.createTextNode('In the book '), form);
+  const quote = document.createElement('blockquote');
+  quote.lang = data.context.language || sourceLanguage;
+  quote.dir = data.context.direction || 'auto';
+  for (const segment of data.context.segments) {
+    if (segment.surface) {
+      quote.append(textNode('mark', segment.text, segment.surface === surface ? 'selected-form' : ''));
+    } else {
+      quote.append(document.createTextNode(segment.text));
+    }
+  }
+  context.append(summary, quote);
+  return context;
+}
+
+async function showLookup(word, pin = false) {
+  if (pin) pinLookup(word);
+  if (pinned && pinned !== word) return;
+  if (displayed === word && !pin) return;
+  const version = ++lookupVersion;
+  displayed = word;
+  panel.classList.add('open');
+  dismiss.hidden = false;
+  updateHighlights(word, []);
+  try {
+    const data = await request('/api/lookup/' + encodeURIComponent(word.dataset.surface));
+    if (version !== lookupVersion) return;
+    definitions.replaceChildren(
+      sourceContext(data, word.dataset.surface),
+      ...data.analyses.map(row => definition(row, false)),
+      ...data.phrases.map(row => definition(row, true)),
+    );
+    updateHighlights(word, [...data.analyses, ...data.phrases].flatMap(row => row.surfaces));
+    panel.scrollTop = 0;
+  } catch (error) {
+    if (version === lookupVersion) {
+      definitions.replaceChildren(textNode('p', error.message));
+      displayed = null;
+    }
+  }
+}
+
+function visiblePosition(includeNextBlock = false) {
+  const top = toolbar.getBoundingClientRect().bottom;
+  const block = passageBlocks.find(node => node.getBoundingClientRect().bottom > top);
+  if (!block) return { block: null };
+  const bounds = block.getBoundingClientRect();
+  const source = passageOffsets.get(block);
+  if (bounds.top > top) {
+    return includeNextBlock ? { block: block.id, offset: source?.start } : { block: null };
+  }
+  const word = [...block.querySelectorAll('.word')]
+    .find(node => node.getBoundingClientRect().bottom > top);
+  const fraction = bounds.height > 0 ? Math.min(1, Math.max(0, (top - bounds.top) / bounds.height)) : 0;
+  let offset;
+  if (source) {
+    if (word?.dataset.offset !== undefined) {
+      offset = Number(word.dataset.offset);
+    } else {
+      const approximate = source.start + (source.end - source.start) * fraction;
+      offset = source.boundaries.find(cursor => cursor >= approximate);
+    }
+  }
+  return { block: block.id, surface: word?.dataset.surface, fraction, offset };
+}
+
+function rememberPosition() {
+  if (!shownChapter || !positionScope || linkHistory.length) return;
+  if (chapters[chapterFromAddress()]?.id !== shownChapter) return;
+  const reading = { scope: positionScope, chapter: shownChapter, ...visiblePosition() };
+  const prior = window.history.state?.reading;
+  if (prior?.scope !== reading.scope || prior.chapter !== reading.chapter
+      || prior.block !== reading.block || prior.surface !== reading.surface
+      || prior.fraction !== reading.fraction) {
+    window.history.replaceState({ ...window.history.state, reading }, '');
+  }
+  if (!studyEnabled) return;
+  const { block, offset } = Number.isInteger(reading.offset) ? reading : visiblePosition(true);
+  if (!Number.isInteger(offset)) return;
+  const body = JSON.stringify({ chapter: shownChapter, block, offset });
+  if (body === queuedPosition) return;
+  queuedPosition = body;
+  positionWrites = positionWrites.then(() => request('/api/position', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: true,
+  })).catch(() => {
+    if (queuedPosition === body) queuedPosition = null;
+  });
+}
+
+function restorePassage(position) {
+  const block = passageBlocks.find(node => node.id === position.block);
+  if (!block) return;
+  const bounds = block.getBoundingClientRect();
+  const word = position.surface && [...block.querySelectorAll('.word')]
+    .find(node => node.dataset.surface === position.surface);
+  const fraction = Number.isFinite(position.fraction)
+    ? Math.min(1, Math.max(0, position.fraction)) : 0;
+  const target = word ? word.getBoundingClientRect().top : bounds.top + bounds.height * fraction;
+  window.scrollBy(0, target - toolbar.getBoundingClientRect().bottom);
+}
+
+function restorePosition(chapter) {
+  const position = window.history.state?.reading;
+  if (position && position.scope === positionScope && position.chapter === chapter) {
+    restorePassage(position);
+    return true;
+  }
+  return false;
+}
+
+function restoreServerPosition(position) {
+  const block = passageBlocks.find(node => node.id === position.block);
+  if (!block) return;
+  const source = passageOffsets.get(block);
+  if (!source) return;
+  const word = [...block.querySelectorAll('.word')]
+    .find(entry => Number(entry.dataset.offset) === position.offset);
+  const fraction = source.end === source.start ? 0
+    : (position.offset - source.start) / (source.end - source.start);
+  restorePassage({ block: position.block, surface: word?.dataset.surface, fraction });
+}
+
+function setTextSize(size) {
+  textSize = Number.isInteger(size) && size >= 0 && size <= 4 ? size : 2;
+  passage.dataset.textSize = String(textSize);
+  smallerText.disabled = textSize === 0;
+  largerText.disabled = textSize === 4;
+}
+
+function changeTextSize(step) {
+  const size = textSize + step;
+  if (size < 0 || size > 4) return;
+  const position = visiblePosition();
+  setTextSize(size);
+  restorePassage(position);
+  window.history.replaceState({ ...window.history.state, textSize }, '');
+  rememberPosition();
+}
+
+smallerText.addEventListener('click', () => changeTextSize(-1));
+largerText.addEventListener('click', () => changeTextSize(1));
+setTextSize(window.history.state?.textSize);
+
+window.history.scrollRestoration = 'manual';
+window.addEventListener('pagehide', rememberPosition);
+window.addEventListener('scroll', () => {
+  if (positionUpdatePending) return;
+  positionUpdatePending = true;
+  window.setTimeout(() => {
+    positionUpdatePending = false;
+    rememberPosition();
+  }, 400);
+}, { passive: true });
+
+function searchText(value) {
+  return value.normalize('NFC').trim().toLocaleLowerCase();
+}
+
+async function showVocabularyLocation(location) {
+  const index = chapters.findIndex(chapter => chapter.id === location.chapter);
+  if (index < 0) return;
+  vocabularyDialog.close();
+  if (shownChapter !== location.chapter && !await chooseChapter(index)) return;
+  const word = wordButtons.find(entry => entry.dataset.surface === location.surface);
+  if (!word) return;
+  word.focus({ preventScroll: true });
+  word.scrollIntoView({ block: 'start' });
+  await showLookup(word, true);
+}
+
+function renderVocabulary() {
+  const query = searchText(vocabularyFilter.value);
+  const matches = vocabularyEntries.filter(entry =>
+    [[entry.article, entry.lemma].filter(Boolean).join(' '), entry.translation, entry.gloss]
+      .some(value => value && searchText(value).includes(query)));
+  const visible = matches.slice(0, vocabularyLimit);
+  moreVocabulary.hidden = visible.length >= matches.length;
+  if (visible.length) {
+    vocabularyStatus.textContent = 'Showing ' + visible.length + ' of ' + matches.length + ' entries.';
+  } else {
+    vocabularyStatus.textContent = vocabularyEntries.length
+      ? 'No matching words or expressions.' : 'Vocabulary review is pending for this selection.';
+  }
+  vocabularyList.replaceChildren(...visible.map(entry => {
+    const row = document.createElement('li');
+    const name = [entry.article, entry.lemma].filter(Boolean).join(' ');
+    const term = textNode(entry.location ? 'button' : 'strong', name, 'vocabulary-term');
+    if (entry.location) {
+      term.type = 'button';
+      term.title = 'Show in passage';
+      term.setAttribute('aria-label', 'Show ' + name + ' in the passage');
+      term.addEventListener('click', () => showVocabularyLocation(entry.location));
+    }
+    term.lang = entry.language || sourceLanguage;
+    const meaning = textNode('span', entry.translation || entry.gloss, 'vocabulary-meaning');
+    meaning.lang = baseLanguage;
+    row.append(term, meaning);
+    if (entry.kind === 'phrase') row.append(textNode('span', 'Expression', 'label'));
+    if (studyEnabled) row.append(selectionControls(entry));
+    return row;
+  }));
+}
+
+async function loadVocabulary() {
+  const version = ++vocabularyVersion;
+  const wholeBook = vocabularyScope.value === 'all';
+  const chapter = chapters.find(entry => entry.id === shownChapter);
+  vocabularyTitle.textContent = wholeBook ? 'Whole-book vocabulary' : 'Chapter vocabulary · ' + chapter.label;
+  vocabularyLimit = vocabularyPageSize;
+  vocabularyFilter.disabled = true;
+  moreVocabulary.hidden = true;
+  vocabularyStatus.textContent = 'Loading vocabulary…';
+  vocabularyList.replaceChildren();
+  try {
+    const scope = wholeBook ? 'all' : shownChapter;
+    const result = await request('/api/vocabulary/' + encodeURIComponent(scope));
+    if (version !== vocabularyVersion) return;
+    const names = new Intl.Collator(vocabularyLocale(), { sensitivity: 'base', numeric: true });
+    vocabularyEntries = result.entries.sort((a, b) => names.compare(a.lemma, b.lemma));
+    vocabularyFilter.disabled = false;
+    renderVocabulary();
+  } catch (error) {
+    if (version === vocabularyVersion) vocabularyStatus.textContent = error.message;
+  }
+}
+
+function vocabularyLocale() {
+  try {
+    return sourceLanguage ? Intl.getCanonicalLocales(sourceLanguage) : undefined;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return undefined;
+  }
+}
+
+function openVocabulary(scope = 'chapter') {
+  if (!shownChapter || vocabularyDialog.open) return;
+  clearLookup();
+  vocabularyFilter.value = '';
+  vocabularyScope.value = scope;
+  vocabularyDialog.showModal();
+  return loadVocabulary();
+}
+
+chapterVocabulary.addEventListener('click', () => openVocabulary());
+
+vocabularyScope.addEventListener('change', loadVocabulary);
+vocabularyFilter.addEventListener('input', () => {
+  vocabularyLimit = vocabularyPageSize;
+  renderVocabulary();
+});
+moreVocabulary.addEventListener('click', () => {
+  vocabularyLimit += vocabularyPageSize;
+  renderVocabulary();
+});
+document.querySelector('#close-vocabulary').addEventListener('click', () => vocabularyDialog.close());
+vocabularyDialog.addEventListener('close', () => { vocabularyVersion += 1; });
+
+let viewportWidth = window.innerWidth;
+let widthUpdatePending = false;
+window.addEventListener('resize', () => {
+  if (viewportWidth === window.innerWidth) return;
+  viewportWidth = window.innerWidth;
+  if (widthUpdatePending) return;
+  widthUpdatePending = true;
+  window.setTimeout(() => {
+    widthUpdatePending = false;
+    if (shownChapter && !linkHistory.length) restorePosition(shownChapter);
+  }, 120);
+});
+
+async function showChapter(index, scroll = true) {
+  if (!chapters[index]) return;
+  shownChapter = null;
+  chapterVocabulary.disabled = true;
+  if (vocabularyDialog.open) vocabularyDialog.close();
+  const version = ++chapterVersion;
+  clearLookup();
+  const chapter = chapters[index];
+  chapterSelect.selectedIndex = index;
+  previous.disabled = index === 0;
+  next.disabled = index + 1 === chapters.length;
+  chapterTitle.textContent = chapter.label;
+  coverage.textContent = 'Loading chapter…';
+  passage.replaceChildren();
+  try {
+    const result = await request('/api/chapters/' + encodeURIComponent(chapter.id));
+    if (version !== chapterVersion) return;
+    wordButtons = [];
+    passageBlocks = [];
+    passage.replaceChildren(renderPassage(result.blocks));
+    shownChapter = chapter.id;
+    chapterVocabulary.disabled = false;
+    coverage.textContent = message[chapter.status];
+    if (scroll) window.scrollTo(0, 0);
+    return true;
+  } catch (error) {
+    if (version === chapterVersion) coverage.textContent = error.message;
+  }
+}
+
+function makeLink(link) {
+  if (link.external_url) {
+    if (!/^(?:https?:\/\/|mailto:)/i.test(link.external_url)) return null;
+    const external = textNode('a', '↗', 'book-link');
+    external.href = link.external_url;
+    external.target = '_blank';
+    external.rel = 'noreferrer noopener';
+    external.setAttribute('aria-label', 'Open external link');
+    external.title = 'Open external link';
+    return external;
+  }
+  const control = textNode('button', '↗', 'book-link');
+  control.type = 'button';
+  const label = link.noteref ? 'Read footnote' : 'Follow book link';
+  control.setAttribute('aria-label', label);
+  control.title = label;
+  control.addEventListener('click', async () => {
+    const destination = chapters.findIndex(chapter => chapter.id === link.chapter);
+    if (destination < 0) return;
+    const controls = [...passage.querySelectorAll('.book-link')];
+    linkHistory.push({
+      chapter: chapterSelect.selectedIndex,
+      control: controls.indexOf(control),
+      scroll: window.scrollY,
+    });
+    returnLink.hidden = false;
+    const moved = destination === chapterSelect.selectedIndex || await showChapter(destination, false);
+    if (!moved) return;
+    clearLookup();
+    const block = document.getElementById(link.block);
+    if (!block) return;
+    const anchor = block.querySelector(`[data-anchor="${link.offset}"]`) || block;
+    block.focus({ preventScroll: true });
+    anchor.scrollIntoView({ block: 'start' });
+  });
+  return control;
+}
+
+returnLink.addEventListener('click', async () => {
+  const entry = linkHistory.pop();
+  returnLink.hidden = linkHistory.length === 0;
+  if (!entry) return;
+  const moved = entry.chapter === chapterSelect.selectedIndex || await showChapter(entry.chapter, false);
+  if (!moved) return;
+  clearLookup();
+  passage.querySelectorAll('.book-link')[entry.control]?.focus({ preventScroll: true });
+  window.scrollTo(0, entry.scroll);
+});
+
+function chapterFromAddress() {
+  const id = new URLSearchParams(window.location.search).get('chapter');
+  const index = chapters.findIndex(chapter => chapter.id === id);
+  if (index >= 0) return index;
+  return Math.max(0, chapters.findIndex(chapter => chapter.status !== 'pending'));
+}
+
+async function chooseChapter(index, updateAddress = true) {
+  if (updateAddress) rememberPosition();
+  linkHistory.length = 0;
+  returnLink.hidden = true;
+  if (!await showChapter(index)) return;
+  if (!updateAddress) {
+    setTextSize(window.history.state?.textSize);
+    restorePosition(chapters[index].id);
+    rememberPosition();
+    return true;
+  }
+  const address = bookPath + '?chapter=' + encodeURIComponent(chapters[index].id);
+  if (window.location.pathname + window.location.search !== address) {
+    window.history.pushState({ textSize }, '', address);
+  }
+  rememberPosition();
+  return true;
+}
+
+window.addEventListener('popstate', () => chooseChapter(chapterFromAddress(), false));
+chapterSelect.addEventListener('change', () => chooseChapter(chapterSelect.selectedIndex));
+previous.addEventListener('click', () => chooseChapter(chapterSelect.selectedIndex - 1));
+next.addEventListener('click', () => chooseChapter(chapterSelect.selectedIndex + 1));
+
+let chapterSwipe = null;
+
+function hasSelection() {
+  return window.getSelection()?.isCollapsed === false;
+}
+
+passage.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return;
+  if (event.clientX < 24 || window.innerWidth - event.clientX < 24 || hasSelection()
+      || panel.classList.contains('open')
+      || event.target.closest('button:not(.word), a, input, select, textarea, [contenteditable], .table-scroll, img')) {
+    return;
+  }
+  chapterSwipe = {
+    pointer: event.pointerId, x: event.clientX, y: event.clientY, started: event.timeStamp,
+  };
+});
+
+window.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch' && !event.isPrimary) chapterSwipe = null;
+});
+
+window.addEventListener('pointercancel', event => {
+  if (chapterSwipe?.pointer === event.pointerId) chapterSwipe = null;
+});
+
+window.addEventListener('pointermove', event => {
+  if (chapterSwipe?.pointer !== event.pointerId) return;
+  const x = Math.abs(event.clientX - chapterSwipe.x);
+  const y = Math.abs(event.clientY - chapterSwipe.y);
+  if (y > 18 && y > x) chapterSwipe = null;
+});
+
+window.addEventListener('pointerup', event => {
+  if (chapterSwipe?.pointer !== event.pointerId) return;
+  const start = chapterSwipe;
+  chapterSwipe = null;
+  const dx = event.clientX - start.x;
+  const dy = event.clientY - start.y;
+  if (event.timeStamp - start.started > 550 || hasSelection()
+      || Math.abs(dx) < 64 || Math.abs(dx) < 1.75 * Math.abs(dy)) {
+    return;
+  }
+  const index = chapterSelect.selectedIndex + (dx < 0 ? 1 : -1);
+  if (chapters[index]) chooseChapter(index);
+});
+
+passage.addEventListener('pointerover', event => {
+  if (event.pointerType !== 'mouse' || pinned) return;
+  const word = event.target.closest('.word');
+  if (!word || word.contains(event.relatedTarget)) return;
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => showLookup(word), 110);
+});
+passage.addEventListener('pointerout', event => {
+  const word = event.target.closest('.word');
+  if (word && !word.contains(event.relatedTarget)) clearTimeout(hoverTimer);
+});
+passage.addEventListener('click', event => {
+  if (hasSelection()) return;
+  const word = event.target.closest('.word');
+  if (!word) return;
+  if (pinned === word) clearLookup();
+  else showLookup(word, true);
+});
+
+function tabStop(word) {
+  const current = passage.querySelector('.word[tabindex="0"]');
+  if (current && current !== word) current.tabIndex = -1;
+  word.tabIndex = 0;
+}
+
+passage.addEventListener('focusin', event => {
+  const word = event.target.closest('.word');
+  if (word) tabStop(word);
+});
+passage.addEventListener('keydown', event => {
+  const word = event.target.closest('.word');
+  if (!word) return;
+  if (event.key === 'Tab' && !event.shiftKey && word === pinned) {
+    event.preventDefault();
+    dismiss.focus();
+    return;
+  }
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+  const step = event.key === 'ArrowRight' ? 1 : -1;
+  const intended = wordButtons[wordButtons.indexOf(word) + step];
+  if (!intended) return;
+  event.preventDefault();
+  intended.focus();
+  if (pinned) showLookup(intended, true);
+});
+
+function closeLookup() {
+  const returnTo = pinned || displayed;
+  const wasInPanel = panel.contains(document.activeElement);
+  clearLookup();
+  if (wasInPanel) returnTo?.focus();
+}
+
+panel.addEventListener('keydown', event => {
+  if (event.key === 'Tab' && event.shiftKey && event.target === dismiss && pinned) {
+    event.preventDefault();
+    pinned.focus();
+  }
+});
+
+document.addEventListener('click', event => {
+  if (panel.classList.contains('open') && !panel.contains(event.target)
+      && !vocabularyDialog.contains(event.target) && !event.target.closest('.word')) {
+    closeLookup();
+  }
+});
+
+dismiss.addEventListener('click', closeLookup);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && panel.classList.contains('open')) closeLookup();
+});
+
+request('/api/book').then(async book => {
+  chapters = book.chapters;
+  positionScope = book.position_scope;
+  studyEnabled = book.study_enabled === true;
+  const showPractice = book.practice_enabled
+    ? setupPractice(book, () => shownChapter, openVocabulary, bookPath)
+    : null;
+  overview.href = bookPath;
+  overview.hidden = !studyEnabled;
+  document.querySelector('.mode').hidden = studyEnabled;
+  sourceLanguage = book.source_language;
+  baseLanguage = book.base_language;
+  passage.lang = sourceLanguage;
+  title.textContent = book.title || 'EPUB reader';
+  document.title = title.textContent + ' · EPUB reader';
+  for (const chapter of chapters) {
+    const suffix = { complete: '', partial: ' · partial', pending: ' · pending' };
+    chapterSelect.append(new Option(chapter.label + suffix[chapter.status]));
+  }
+  const saved = studyEnabled ? await request('/api/position').catch(() => null) : null;
+  const action = new URLSearchParams(window.location.search);
+  let index = chapterFromAddress();
+  if (saved && !action.has('chapter') && !window.history.state?.reading) {
+    const savedIndex = chapters.findIndex(chapter => chapter.id === saved.chapter);
+    if (savedIndex >= 0) {
+      index = savedIndex;
+      window.history.replaceState({ ...window.history.state, textSize }, '',
+                                  bookPath + '?chapter=' + encodeURIComponent(saved.chapter));
+    }
+  }
+  if (await showChapter(index, false) && !restorePosition(chapters[index].id)
+      && saved?.chapter === chapters[index].id) {
+    restoreServerPosition(saved);
+  }
+  if (action.get('practice') === 'all') showPractice?.('all');
+  if (action.get('vocabulary') === 'all') await openVocabulary('all');
+}).catch(error => {
+  coverage.textContent = error.message;
+});

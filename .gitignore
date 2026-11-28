@@ -1,3 +1,9 @@
 .superpowers/
+__pycache__/
+*.pyc
+.pytest_cache/
+/build/
+/dist/
+/*.egg-info/
 # Private source books and every derived text, annotation, and feasibility artifact.
 /private/

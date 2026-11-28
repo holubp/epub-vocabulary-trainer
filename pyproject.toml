@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epub-vocabulary-trainer"
+version = "0.1.0"
+description = "Prepare and read EPUB vocabulary locally"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.setuptools]
+packages = ["epub_vocab", "epub_vocab.contracts"]
+
+[tool.setuptools.package-data]
+epub_vocab = ["unicode16.json", "UNICODE-LICENSE.txt", "web/*.html", "web/*.css", "web/*.js"]
+"epub_vocab.contracts" = ["v1.json", "START.md", "FORMAT.md", "examples.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

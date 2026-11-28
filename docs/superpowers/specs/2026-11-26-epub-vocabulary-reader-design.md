@@ -1,12 +1,14 @@
 # Offline EPUB vocabulary reader and trainer
 
 Date: 2026-11-26
-Revised: 2026-11-27 for compact grammar and two-pass generation/linking.
+Revised: 2026-11-27 for compact grammar, two-pass generation/linking, and Codex preparation.
 
 Status: draft updated for compact grammar and two-pass generation; overall
 approval pending. The preceding full-table baseline received Astra/high clearance.
-Product implementation and implementation planning have not started. The requirement IDs refer to
-`../requirements-ledger.md`.
+The user requested the [implementation plan](../plans/2026-11-27-epub-vocabulary-trainer.md).
+Implementation status and verification are tracked in the
+[goal checkpoint](../goals/2026-11-27-epub-vocabulary-trainer.md). Requirement IDs
+refer to `../requirements-ledger.md`.
 
 Earlier builder checks reported no planning questions. The user's subsequent
 Astra/high audit identified contract flaws that those checks missed. After
@@ -22,7 +24,7 @@ supersedes the previous full-table scope. Overall design approval is still pendi
 Read a foreign-language book with immediate, contextual help and practise its
 vocabulary without an internet connection. The pilot is German reading with
 Czech explanations and translation in either practice direction. Preparation
-uses a user-selected LLM in Codex or a chat environment with file/tool support.
+uses a user-selected model in Codex with local file and tool support.
 The reader does not select a model or require an LLM connection.
 
 This is a multilingual application. German and Czech define the pilot and its
@@ -46,12 +48,12 @@ the goal.
   tablet, and phone interaction includes pointer, keyboard, and touch/gestures.
 - The server is launched with a particular original EPUB and its prepared index.
 - A Python preparation tool packages book data, instructions, output
-  specification/schema, and validation tools for a user-chosen LLM.
+  specification/schema, and validation tools for the user’s chosen Codex model.
 - Source and base languages are configurable per book. Preparation, ingestion,
   schemas, reader explanations, and practice work with that configured pair;
   they must not restrict language choices to German and Czech.
 - Preparation covers the whole book in one go. The user does not coordinate
-  chapter batches. Codex/chat tool execution and generated files are allowed.
+  chapter batches. Codex may execute local tools and generate data files.
 - All chapters are prepared before offline use. Runtime reading, explanations,
   grammar, and practice use local data.
 - Every word supports lookup, including function words. Explanations include
@@ -425,7 +427,7 @@ entry. No user-managed chapter jobs or runtime LLM calls are introduced.
 ## Whole-book preparation contract
 
 One preparation invocation produces a single package for the complete book.
-One user-started LLM task consumes it and returns a complete response package.
+One user-started Codex job consumes it and returns a complete response package.
 The LLM may inspect files in sections, run Python, generate data files, and
 repair validation errors inside that task. This does not require the user to
 coordinate chapter exchanges or accept a partial book. It also does not mean
@@ -459,7 +461,7 @@ pair, annotation lineage, format version, and preparation provenance. The initia
 package establishes lineage, retained in corrections. A new unrelated preparation
 has a new lineage unless an explicitly supplied prior annotation set establishes
 continuity; there is no automatic cross-run sense matching. Provenance may name
-the user-chosen model/environment without embedding credentials.
+the user-chosen Codex model/settings without embedding credentials.
 
 Corrections do not require editing SQLite or repeating whole-book LLM analysis.
 The user extracts the response if necessary, edits its text annotation records,
@@ -850,7 +852,7 @@ Examples of the intended workflow (not currently implemented):
 
 ```sh
 python -m epub_vocab prepare -b Myrk.epub -s de -t cs -o Myrk.llm.zip -v
-# Give the package and its task instructions to the chosen Codex/chat environment.
+# Give the package and its task instructions to Codex.
 python -m epub_vocab validate -b Myrk.epub -r Myrk.response.zip -v
 python -m epub_vocab ingest -b Myrk.epub -r Myrk.response.zip -o Myrk.index.sqlite3 -v
 python -m epub_vocab serve -b Myrk.epub -i Myrk.index.sqlite3 -p 8765 -v
@@ -1037,9 +1039,9 @@ within these contracts. Substantive changes to book coverage, language
 explanations, preparation workflow, grading, platform support, or offline use
 require returning to the user rather than silently narrowing requirements.
 
-After builder review, present this document with the controller-made scope and
-default choices called out for user approval. The next step after approval is
-the Superpowers writing-plans skill, not product scaffolding or installation.
+Review the [implementation plan](../plans/2026-11-27-epub-vocabulary-trainer.md)
+with the design defaults and practice policy called out there before starting
+product work. The one-job whole-book trial gates reader and trainer development.
 
 ## Sources consulted
 
