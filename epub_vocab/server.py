@@ -1,12 +1,13 @@
 """Serve one versioned EPUB index and its separately stored study progress."""
 
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import os
 import re
 import sys
 from threading import RLock
 
+from .diagnostics import note, phase
 from .epub import extract_book
 from .index import open_index
 from .output import private_input_root, protect_private_output
@@ -113,16 +114,32 @@ class IndexedView(Preview):
         return self.progress.set_selection(data['kind'], data['id'], data['state'], data['operation'])
 
 
-def _default_progress(namespace, private_root=None):
+def _study_data_directory(private_root):
     if private_root is not None:
         root = private_root
     elif os.name == 'nt':
         root = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
     else:
         root = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
-    directory = root / 'epub-vocabulary-trainer'
+    return root / 'epub-vocabulary-trainer'
+
+
+def _default_progress(namespace, private_root=None):
+    directory = _study_data_directory(private_root)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     return directory / f'{namespace}.sqlite3'
+
+
+def verification_cache_directory(book, index):
+    """Choose local verification storage, respecting repository-private inputs."""
+    private_root = private_input_root(book) or private_input_root(index)
+    directory = _study_data_directory(private_root) / 'index-verification'
+    try:
+        protect_private_output((book, index), directory)
+    except (OSError, ValueError):
+        note('Local index verification storage is unavailable.')
+        return None
+    return directory
 
 
 def _retained_progress_index(book, index, generation, progress):
@@ -164,39 +181,49 @@ def _progress_mismatch_message(error, source, index, generation, selected):
 
 @contextmanager
 def open_study(book: Path, index: Path, progress: Path | None = None, *,
-               expected_revision=None, shared_progress=None):
+               expected_revision=None, shared_progress=None, full_verify=False):
     """Hold a validated index, its progress file and the practice session together."""
-    source = extract_book(book)
-    with open_index(source, index) as reader:
-        if expected_revision is not None and reader.generation.revision != expected_revision:
-            raise ValueError('Index revision changed after library discovery')
-        private_root = private_input_root(book) or private_input_root(index)
-        selected = (progress if progress is not None else
-                    _default_progress(reader.generation.namespace, private_root))
-        if selected.resolve() in (index.resolve(), book.resolve()):
-            raise ValueError('Progress must be separate from the EPUB and index')
-        protect_private_output((book, index), selected)
-        entries, fingerprints = reader.study_contract()
-        try:
-            if shared_progress is not None:
-                shared_progress.check_compatibility(reader.generation, entries, fingerprints)
-                storage = nullcontext(shared_progress)
-            else:
-                storage = ProgressStore.open(selected, reader.generation, entries, fingerprints)
-            with storage as state:
-                if shared_progress is None:
-                    print(f'Progress database: {selected.resolve()}', file=sys.stderr, flush=True)
+    with ExitStack() as resources:
+        with phase('Open book study'):
+            source = extract_book(book)
+            cache = verification_cache_directory(book, index)
+            reader = resources.enter_context(open_index(
+                source, index, verification_cache=cache, full_verify=full_verify,
+                protected_paths=(book,) if progress is None else (book, progress),
+            ))
+            if expected_revision is not None and reader.generation.revision != expected_revision:
+                raise ValueError('Index revision changed after library discovery')
+            private_root = private_input_root(book) or private_input_root(index)
+            selected = (progress if progress is not None else
+                        _default_progress(reader.generation.namespace, private_root))
+            if selected.resolve() in (index.resolve(), book.resolve()):
+                raise ValueError('Progress must be separate from the EPUB and index')
+            protect_private_output((book, index), selected)
+            with phase('Read the study contract'):
+                entries, fingerprints = reader.study_contract()
+                note(f'{len(entries)} vocabulary entries and {len(fingerprints)} practice directions.')
+            try:
+                with phase('Open and verify study progress'):
+                    if shared_progress is not None:
+                        shared_progress.check_compatibility(reader.generation, entries, fingerprints)
+                        state = shared_progress
+                    else:
+                        storage = ProgressStore.open(selected, reader.generation, entries, fingerprints)
+                        state = resources.enter_context(storage)
+                        print(f'Progress database: {selected.resolve()}', file=sys.stderr, flush=True)
+            except ProgressMismatch as error:
+                with phase('Check for an index compatible with the saved progress'):
+                    message = _progress_mismatch_message(error, source, index, reader.generation, selected)
+                raise ProgressError(message) from error
+            with phase('Initialize reading and practice'):
                 view = IndexedView(source, reader, state)
-                yield book, view, state, PracticeManager(view, state.practice)
-        except ProgressMismatch as error:
-            raise ProgressError(_progress_mismatch_message(
-                error, source, index, reader.generation, selected,
-            )) from error
+                practice = PracticeManager(view, state.practice)
+        yield book, view, state, practice
 
 
-def serve(book: Path, index: Path, progress: Path | None, port: int, *, debug=False):
+def serve(book: Path, index: Path, progress: Path | None, port: int, *, debug=False, full_verify=False):
     """Open the selected generation, check progress and serve on localhost."""
     if not 0 <= port <= 65535:
         raise ValueError('Port must be between 0 and 65535')
-    with open_study(book, index, progress) as (book_path, view, state, practice):
+    with open_study(book, index, progress, full_verify=full_verify) as (book_path, view, state, practice):
         serve_preview(book_path, view, port, verbose=debug, progress=state, practice=practice)

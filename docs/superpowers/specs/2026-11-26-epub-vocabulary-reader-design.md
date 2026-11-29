@@ -833,8 +833,8 @@ Common options work at the root and subcommand level.
 | --- | --- |
 | `-h`, `--help` | Contextual usage and examples. |
 | `-V`, `--version` | Product and format version. |
-| `-v`, `--verbose` | Progress, counts, phases, and timings to stderr. |
-| `-d`, `--debug` | Verbose diagnostics plus technical exception/source-location details. |
+| `-v`, `--verbose` | Flush phase starts, counts, elapsed times and periodic updates to stderr. |
+| `-d`, `--debug` | Include verbose output, subphases, batched index row counts, sanitized request timing, and technical error diagnostics. |
 | `-b`, `--book` | Input original EPUB. |
 | `-s`, `--source-language` | Preparation source language; use EPUB metadata when unambiguous, otherwise require a value. |
 | `-t`, `--base-language` | Preparation base language, such as `cs`. |
@@ -847,8 +847,30 @@ Common options work at the root and subcommand level.
 | `-a`, `--accept-learning-resets` | Acknowledge the reported reconciliation resets when writing a new progress file. |
 | `-p`, `--port` | Local server port. |
 | `-f`, `--force` | Explicit replacement of an existing generated output, where supported; never a blanket deletion. |
+| `-F`, `--full-verify` | Run fresh index verification when `serve` opens each book. |
 
-Examples of the intended workflow (not currently implemented):
+Library discovery, listener readiness, and the first book open are distinct
+events. Time reflow extraction, source binding, SQLite integrity and foreign
+keys, per-table checksums, study compatibility and reading setup individually.
+Distinguish a wait on the library's in-process lock from a failed nonblocking
+file lease. A periodic update identifies the active phase and its elapsed time.
+An elapsed-time message makes no claim that work units have completed.
+
+Each newly opened index undergoes source binding. A full verification
+also runs SQLite integrity and foreign-key checks and verifies the
+canonical content checksum. A local verification record can carry that
+result over to subsequent server launches for the exact same index bytes.
+SQLite can encode ordinary scalar rows for the same canonical checksum,
+with the Python encoder available for other SQLite builds and storage
+classes. Later requests reuse the already-open library session.
+See [cached index verification](2026-11-29-cached-index-verification-design.md).
+
+Keep stdout for the existing localhost address and JSON results. HTTP traces
+use request numbers, fixed route labels, statuses and elapsed times. Keep
+raw request URLs, query strings, submitted data and book text out of those
+traces. The standalone task and main CLI share the same phase reporter.
+
+Example workflow:
 
 ```sh
 python -m epub_vocab prepare -b Myrk.epub -s de -t cs -o Myrk.llm.zip -v

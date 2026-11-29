@@ -13,7 +13,7 @@ from .prepared_source import json_bytes, prepare_source
 from .source import make_manifest
 
 RUNTIME = (
-    '__init__.py','annotation_graph.py','annotations.py','archive.py','candidates.py','codex_task.py',
+    '__init__.py','annotation_graph.py','annotations.py','archive.py','candidates.py','codex_task.py','diagnostics.py',
     'models.py','output.py','practice_records.py','prepared_source.py','record_store.py','response_store.py',
     'source.py','unicode_text.py','unicode16.json','UNICODE-LICENSE.txt',
     'contracts/__init__.py','contracts/_generated_v1.py','contracts/schema_engine.py','contracts/v1.json',

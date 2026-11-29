@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import file_digest, sha256
 import json
+import os
 from pathlib import Path
 from shutil import copyfile
 import sqlite3
+import stat
 
 from .annotations import checked_response
 from .contracts import check_record
+from .diagnostics import current_log, note, phase
 from .epub import extract_book
 from .locking import index_lease
 from .models import SourceBook
@@ -24,6 +27,9 @@ from .source import make_manifest
 
 
 _VERSION = 1
+# Increment when the checks required for a verified index change.
+_VERIFICATION_VERSION = 1
+_VERIFICATION_HEADER = b'epub-vocab-index-verification\n'
 _APPLICATION_ID = 0x45564231
 _LEGACY_SOURCE_VERSIONS = ('epub-source-1-ucd16', 'unicode16.0.0-egc-1')
 _SCHEMA = '''
@@ -46,6 +52,15 @@ _SCHEMA = '''
     ) WITHOUT ROWID;
     CREATE INDEX edge_target ON edge(target_stream, target, role);
 '''
+
+_CHECKSUM_TABLES = (
+    ('metadata', 'name,value', 'name'),
+    ('record', 'stream,key,line,payload,block,start', 'stream,key'),
+    ('chapter', 'id,payload', 'id'),
+    ('location', 'chapter,stream,surface', 'chapter,surface'),
+    ('edge', 'stream,key,role,ordinal,target_stream,target', 'stream,key,role,ordinal'),
+)
+_CHECKSUM_MAX_COLUMNS = max(columns.count(',') + 1 for _, columns, _ in _CHECKSUM_TABLES)
 
 
 class IndexError(ValueError):
@@ -105,27 +120,127 @@ def _references(stream, row):
         yield 'mask', 'surfaces', row['mask']
 
 
+def _sql_checksum_supported(connection):
+    # The generated statements are under 512 ASCII bytes.
+    minimum_limits = (
+        (sqlite3.SQLITE_LIMIT_SQL_LENGTH, 512),
+        (sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 4),
+        (sqlite3.SQLITE_LIMIT_FUNCTION_ARG, _CHECKSUM_MAX_COLUMNS),
+    )
+    if any(connection.getlimit(category) < minimum for category, minimum in minimum_limits):
+        return False
+
+    # A depth of 32 leaves room for the CASE and its per-column OR checks.
+    # Zero denotes an unlimited expression depth.
+    if 0 < connection.getlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH) < 32:
+        return False
+
+    # A UTF-16 database could transcode text before JSON serialization. Use
+    # the original Python encoding path for those databases.
+    if connection.execute('PRAGMA encoding').fetchone() != ('UTF-8',):
+        return False
+
+    sample = ''.join(map(chr, range(32))) + '"\\/\x7f\u2028é漢😀'
+    values = sample, -9223372036854775808, 9223372036854775807, None
+    try:
+        encoded, = connection.execute(
+            'SELECT json_array(?, ?, ?, ?) || char(10)', values,
+        ).fetchone()
+    except sqlite3.OperationalError as error:
+        if str(error) == 'no such function: json_array':
+            return False
+        raise
+    except sqlite3.DataError as error:
+        if getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_TOOBIG:
+            return False
+        raise
+    return encoded.encode('utf-8') == json_bytes(values)
+
+
+def _ordinary_checksum_table(connection, table):
+    # Views, virtual tables and generated values can supply SQLite JSON
+    # subtypes. The v1 checksum always treats their text as a JSON string.
+    if connection.execute(
+        "SELECT 1 FROM temp.sqlite_master WHERE type IN ('table', 'view') AND name=? COLLATE NOCASE",
+        (table,),
+    ).fetchone():
+        return False
+    if not connection.execute(
+        "SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=? "
+        "AND substr(sql, 1, 13) = 'CREATE TABLE '",
+        (table,),
+    ).fetchone():
+        return False
+    columns = connection.execute(f'PRAGMA main.table_xinfo({table})').fetchall()
+    return bool(columns) and all(column[6] == 0 for column in columns)
+
+
+class _UnsupportedChecksumRow(Exception):
+    """A storage class that requires the original Python serializer."""
+
+
+def _sql_checksum_rows(connection, columns, source):
+    # SQLite can store REAL or BLOB values even with declared INTEGER or TEXT
+    # columns. Python formats REALs differently and rejects BLOBs.
+    unsupported = ' OR '.join(f"typeof({column}) IN ('real', 'blob')" for column in columns.split(','))
+    query = f'SELECT CASE WHEN {unsupported} THEN NULL ELSE json_array({columns}) || char(10) END {source}'
+    with closing(connection.execute(query)) as rows:
+        for encoded, in rows:
+            if encoded is None:
+                raise _UnsupportedChecksumRow
+            # Use SQLite TEXT so the driver still rejects invalid UTF-8.
+            yield encoded.encode('utf-8')
+
+
+def _update_checksum(fingerprint, rows, table):
+    log = current_log()
+    if log is not None and log.debug:
+        count = 0
+        for count, row in enumerate(rows, 1):
+            fingerprint.update(row)
+            if count % 65536 == 0:
+                note(f'Checksummed {count} rows in {table}.', detail=True)
+        note(f'Checksummed {count} rows in {table}.', detail=True)
+    else:
+        for row in rows:
+            fingerprint.update(row)
+
+
+@phase('Verify index content checksum')
 def _digest(connection):
     fingerprint = sha256()
-    for table, columns, keys in (
-        ('metadata', 'name,value', 'name'),
-        ('record', 'stream,key,line,payload,block,start', 'stream,key'),
-        ('chapter', 'id,payload', 'id'),
-        ('location', 'chapter,stream,surface', 'chapter,surface'),
-        ('edge', 'stream,key,role,ordinal,target_stream,target', 'stream,key,role,ordinal'),
-    ):
+    sql_supported = _sql_checksum_supported(connection)
+    for table, columns, keys in _CHECKSUM_TABLES:
         fingerprint.update(json_bytes(table))
         predicate = " WHERE name != 'content_sha256'" if table == 'metadata' else ''
-        for row in connection.execute(f'SELECT {columns} FROM {table}{predicate} ORDER BY {keys}'):
-            fingerprint.update(json_bytes(row))
+        source = f'FROM {table}{predicate} ORDER BY {keys}'
+        with phase(f'Checksum index table {table}', detail=True):
+            if sql_supported:
+                try:
+                    if _ordinary_checksum_table(connection, table):
+                        candidate = fingerprint.copy()
+                        _update_checksum(candidate, _sql_checksum_rows(connection, columns, source), table)
+                        fingerprint = candidate
+                        continue
+                except _UnsupportedChecksumRow:
+                    pass
+                except sqlite3.DataError as error:
+                    # Escaping can make a JSON row larger than SQLite's
+                    # length limit even when its individual fields fit.
+                    if getattr(error, 'sqlite_errorcode', None) != sqlite3.SQLITE_TOOBIG:
+                        raise
+            with closing(connection.execute(f'SELECT {columns} {source}')) as rows:
+                _update_checksum(fingerprint, map(json_bytes, rows), table)
     return fingerprint.hexdigest()
 
 
 def _check_structure(connection):
-    if connection.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-        raise IndexError('Index integrity check failed')
-    if connection.execute('PRAGMA foreign_key_check').fetchone():
-        raise IndexError('Index references are invalid')
+    with phase('Check SQLite integrity'):
+        if connection.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise IndexError('Index integrity check failed')
+    with phase('Check SQLite foreign keys'):
+        if connection.execute('PRAGMA foreign_key_check').fetchone():
+            raise IndexError('Index references are invalid')
 
 
 def _compile(path, book, response, generation):
@@ -185,7 +300,7 @@ def _index_metadata(connection):
     return data
 
 
-def _read_generation(connection, book, *, discovery=False):
+def _read_generation(connection, book, *, metadata_only=False):
     data = _index_metadata(connection)
     if book is not None and data.get('book_sha256') != book.book_sha256:
         raise IndexError('Index does not match the EPUB')
@@ -195,16 +310,21 @@ def _read_generation(connection, book, *, discovery=False):
             'source_language', 'base_language', 'lineage',
         )}
     else:
-        source = prepare_source(make_manifest(book, data['source_language'], data['base_language'], data['lineage']))
-        binding = source.binding
+        with phase('Match the index to the original EPUB'):
+            source = prepare_source(make_manifest(book, data['source_language'], data['base_language'], data['lineage']))
+            binding = source.binding
     expected = _generation(binding, data['response_sha256'])
     if any(data.get(key) != value for key, value in asdict(expected).items() if key != 'retained'):
         raise IndexError('Index generation does not match its source binding')
-    if not discovery:
-        _check_structure(connection)
-        if data.get('content_sha256') != _digest(connection):
-            raise IndexError('Index content checksum differs')
+    if not metadata_only:
+        _verify_index_content(connection, data)
     return expected
+
+
+def _verify_index_content(connection, data):
+    _check_structure(connection)
+    if data.get('content_sha256') != _digest(connection):
+        raise IndexError('Index content checksum differs')
 
 
 @contextmanager
@@ -220,7 +340,7 @@ def index_identity(path: Path) -> Generation:
     """Read discovery metadata; opening a study still requires full validation."""
     try:
         with _index_connection(path.resolve(strict=True)) as connection:
-            return _read_generation(connection, None, discovery=True)
+            return _read_generation(connection, None, metadata_only=True)
     except (sqlite3.Error, KeyError) as error:
         raise IndexError(f'Cannot read index identity: {error}') from error
 
@@ -232,6 +352,141 @@ def _read_database(path, book=None):
     try:
         with _index_connection(path) as connection:
             yield connection, _read_generation(connection, book)
+    except (sqlite3.Error, KeyError) as error:
+        raise IndexError(f'Cannot open index: {error}') from error
+
+
+def _file_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _require_stable_file(path, stream, identity):
+    if (path.is_symlink() or _file_identity(os.fstat(stream.fileno())) != identity
+            or _file_identity(path.stat()) != identity):
+        raise IndexError('Index file changed during verification')
+
+
+def _matches_verification(path, receipt, *, revoke=False):
+    try:
+        if path.is_symlink() or not path.is_file() or not os.access(path.parent, os.W_OK | os.X_OK):
+            return False
+        stream = path.open('r+b')
+    except OSError:
+        return False
+    with stream:
+        try:
+            matches = (os.fstat(stream.fileno()).st_nlink == 1
+                       and stream.read(len(receipt) + 1) == receipt)
+        except OSError:
+            return False
+        if matches and revoke:
+            # Invalidate through the same descriptor under the receipt lease.
+            try:
+                stream.truncate(len(_VERIFICATION_HEADER))
+                stream.flush()
+                os.fsync(stream.fileno())
+            except OSError:
+                _revoke_verification(path)
+                stream.seek(0)
+                if path.exists() and stream.read(len(receipt) + 1) == receipt:
+                    raise
+    return matches
+
+
+def _save_verification(path, receipt, require_stable):
+    try:
+        replace_existing = path.exists()
+        if replace_existing:
+            if path.is_symlink() or not path.is_file():
+                return False
+            with path.open('rb') as previous:
+                if previous.read(len(_VERIFICATION_HEADER)) != _VERIFICATION_HEADER:
+                    return False
+        with output_path(path, force=replace_existing) as temporary:
+            temporary.write_bytes(receipt)
+            require_stable()
+    except IndexError:
+        raise
+    except (OSError, ValueError):
+        note('Could not save the local index verification record.')
+        return False
+    return True
+
+
+def _lock_verification(resources, path):
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        resources.enter_context(index_lease(path, shared=False))
+    except BlockingIOError as error:
+        raise BlockingIOError('Another process is verifying this index. Retry opening the book.') from error
+    except (OSError, ValueError):
+        note('Local index verification storage is unavailable.')
+        return False
+    return True
+
+
+def _revoke_verification(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        note('Could not revoke the local index verification record.')
+
+
+@contextmanager
+def _read_verified_database(path, book, cache, *, full_verify, protected_paths):
+    if not path.is_file():
+        raise IndexError(f'Index file does not exist or is not a regular file: {path}')
+    receipt_path = cache / (sha256(os.fsencode(path)).hexdigest() + '.receipt')
+    destinations = (receipt_path, receipt_path.with_name(receipt_path.name + '.lock'))
+    protected = {input_path.resolve() for input_path in (path, *protected_paths)}
+    if any(destination.resolve() in protected for destination in destinations):
+        note('Local index verification storage overlaps an input file.')
+        with _read_database(path, book) as opened:
+            yield opened
+        return
+    try:
+        flags = os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+        with os.fdopen(os.open(path, flags), 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise IndexError('Index is not a regular file')
+            identity = _file_identity(info)
+
+            def require_stable():
+                _require_stable_file(path, stream, identity)
+
+            with phase('Hash the index file bytes'):
+                digest = file_digest(stream, 'sha256').hexdigest()
+            require_stable()
+            with _index_connection(path) as connection:
+                generation = _read_generation(connection, book, metadata_only=True)
+                require_stable()
+                receipt = _VERIFICATION_HEADER + json_bytes({
+                    'validator': _VERIFICATION_VERSION,
+                    'sqlite': sqlite3.sqlite_version,
+                    'index_sha256': digest,
+                    'book_sha256': book.book_sha256,
+                    'revision': generation.revision,
+                })
+                with ExitStack() as verification:
+                    locked = _lock_verification(verification, receipt_path)
+                    matches = locked and _matches_verification(receipt_path, receipt, revoke=full_verify)
+                    if matches and not full_verify:
+                        note('Reusing the local index verification record.')
+                        require_stable()
+                    else:
+                        note('Running full index verification.')
+                        _verify_index_content(connection, _index_metadata(connection))
+                        require_stable()
+                        if locked:
+                            saved = _save_verification(receipt_path, receipt, require_stable)
+                            try:
+                                require_stable()
+                            except (OSError, IndexError):
+                                if saved:
+                                    _revoke_verification(receipt_path)
+                                raise
+                yield connection, generation
     except (sqlite3.Error, KeyError) as error:
         raise IndexError(f'Cannot open index: {error}') from error
 
@@ -265,7 +520,8 @@ def ingest(book: Path, response: Path, output: Path, *, force: bool = False) -> 
             source = prepare_source(manifest)
             generation = _generation(source.binding, snapshot.fingerprint)
             with output_path(destination, force=force) as temporary:
-                _compile(temporary, extracted, snapshot, generation)
+                with phase('Build the SQLite index'):
+                    _compile(temporary, extracted, snapshot, generation)
                 with _read_database(temporary, extracted):
                     pass
                 if destination.exists():
@@ -394,7 +650,33 @@ class IndexReader:
 
 
 @contextmanager
-def open_index(book: SourceBook, path: Path):
-    """Open a complete index for one EPUB and hold its lease until close."""
-    with index_lease(path, shared=True) as canonical, _read_database(canonical, book) as (database, generation):
+def open_index(book: SourceBook, path: Path, *, verification_cache=None, full_verify=False,
+               protected_paths=()):
+    """Open a complete index for one EPUB and hold its lease until close.
+
+    Args:
+        book: Extracted EPUB to which the index must be bound.
+        path: SQLite annotation index.
+        verification_cache: Optional directory for local verification records.
+        full_verify: Always run the integrity, reference, and content checks.
+        protected_paths: Additional paths that cache operations must preserve.
+
+    Yields:
+        An index reader backed by the leased read-only connection.
+
+    Raises:
+        IndexError: The index is incompatible, changed, or damaged.
+        OSError: The index or a required lease could not be opened.
+    """
+    with ExitStack() as resources:
+        with phase('Acquire shared index lease', detail=True):
+            canonical = resources.enter_context(index_lease(path, shared=True))
+        with phase('Validate the SQLite index'):
+            if verification_cache is None:
+                opened = _read_database(canonical, book)
+            else:
+                opened = _read_verified_database(
+                    canonical, book, verification_cache, full_verify=full_verify, protected_paths=protected_paths,
+                )
+            database, generation = resources.enter_context(opened)
         yield IndexReader(database, generation)

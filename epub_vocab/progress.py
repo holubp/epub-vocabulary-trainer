@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 from threading import RLock
 
+from .diagnostics import phase
 from .locking import index_lease
 from .output import output_path
 from .practice_state import PracticeState, initialize_practice_schema
@@ -102,10 +103,11 @@ def _verify(database, generation, entries, fingerprints, *, update_revision=True
         or database.execute('PRAGMA user_version').fetchone()[0] != _VERSION
     ):
         raise ProgressError('Unsupported progress database')
-    if database.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-        raise ProgressError('Progress integrity check failed')
-    if database.execute('PRAGMA foreign_key_check').fetchone():
-        raise ProgressError('Progress contains invalid entry references')
+    with phase('Check progress database integrity and references', detail=True):
+        if database.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise ProgressError('Progress integrity check failed')
+        if database.execute('PRAGMA foreign_key_check').fetchone():
+            raise ProgressError('Progress contains invalid entry references')
     binding = dict(database.execute('SELECT name,value FROM binding'))
     differences = []
     if binding.get('namespace') != generation.namespace:
@@ -145,7 +147,7 @@ class ProgressStore:
         with index_lease(path, shared=False) as destination:
             try:
                 if not destination.exists():
-                    with output_path(destination) as temporary:
+                    with phase('Create the study progress database'), output_path(destination) as temporary:
                         _initialize(temporary, generation, entries, fingerprints)
                 if not destination.is_file():
                     raise ProgressError('Progress path must be a regular file')
@@ -154,8 +156,10 @@ class ProgressStore:
                     database.execute('PRAGMA trusted_schema=OFF')
                     database.execute('PRAGMA foreign_keys=ON')
                     _verify(database, generation, entries, fingerprints)
-                    initialize_practice_schema(database)
-                    yield cls(database, entries)
+                    with phase('Check the practice storage schema', detail=True):
+                        initialize_practice_schema(database)
+                        state = cls(database, entries)
+                    yield state
             except sqlite3.Error as error:
                 raise ProgressError(f'Cannot use progress database: {error}') from error
 

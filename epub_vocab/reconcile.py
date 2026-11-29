@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import sqlite3
 
+from .diagnostics import phase
 from .index import Generation, IndexReader, _read_database
 from .locking import index_lease
 from .output import output_path, protect_private_output
@@ -140,12 +141,14 @@ def _locked_inputs(old_path, new_path, progress_path):
     if progress_path in (old_path, new_path):
         raise ReconcileError('Progress must be separate from the index inputs')
     with ExitStack() as stack:
-        for path in (*sorted({old_path, new_path}), progress_path):
-            stack.enter_context(index_lease(path, shared=False))
+        with phase('Acquire exclusive index and progress leases', detail=True):
+            for path in (*sorted({old_path, new_path}), progress_path):
+                stack.enter_context(index_lease(path, shared=False))
         readers = []
-        for path in (old_path, new_path):
-            connection, generation = stack.enter_context(_read_database(path))
-            readers.append(IndexReader(connection, generation))
+        for label, path in (('original', old_path), ('replacement', new_path)):
+            with phase(f'Validate the {label} index'):
+                connection, generation = stack.enter_context(_read_database(path))
+                readers.append(IndexReader(connection, generation))
         database = stack.enter_context(closing(sqlite3.connect(progress_path.as_uri() + '?mode=ro', uri=True)))
         stack.enter_context(database)
         database.execute('PRAGMA trusted_schema=OFF')
@@ -154,6 +157,7 @@ def _locked_inputs(old_path, new_path, progress_path):
         yield old_path, new_path, progress_path, *readers, database
 
 
+@phase('Fingerprint the saved progress', detail=True)
 def _progress_digest(database):
     """Fingerprint the same read snapshot that will later be copied by SQLite."""
     digest = sha256()

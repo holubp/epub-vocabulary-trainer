@@ -14,6 +14,7 @@ from . import __version__
 from .annotations import Problems, validate_response
 from .candidates import german_candidates
 from .contracts import check_record
+from .diagnostics import diagnostics, note, phase
 from .output import output_path, protect_private_output
 from .practice_records import assemble_practice
 from .prepared_source import json_bytes, load_prepared_source
@@ -51,6 +52,7 @@ def _selections(source, snapshot):
     return use_suggestions
 
 
+@phase('Check editable draft coverage')
 def status(source, snapshot):
     """Report unfinished lookup and phrase review in source order."""
     chosen = _selections(source, snapshot)
@@ -156,8 +158,8 @@ def _parse(argv, package_root):
     def common(p, sub=False):
         default = argparse.SUPPRESS if sub else False
         p.add_argument('-V','--version',action='version',version=f'epub-vocab task {__version__}')
-        p.add_argument('-v','--verbose',action='store_true',default=default)
-        p.add_argument('-d','--debug',action='store_true',default=default)
+        p.add_argument('-v','--verbose',action='store_true',default=default,help='Show progress and timings on stderr.')
+        p.add_argument('-d','--debug',action='store_true',default=default,help='Include verbose progress and technical diagnostics.')
     common(parser)
     commands = parser.add_subparsers(dest='command',required=True)
     for command in ('status','next','assemble','validate'):
@@ -225,13 +227,18 @@ def _next(source, progress, count, length):
 
 def main(argv=None, *, package_root=None):
     args = _parse(argv, Path(package_root or Path.cwd()))
+    with diagnostics(args.verbose, args.debug):
+        return _run(args)
+
+
+def _run(args):
     try:
-        source = load_prepared_source(args.source_dir)
+        with phase('Load and verify the prepared source'):
+            source = load_prepared_source(args.source_dir)
+            note(f'Task has {len(source.blocks)} source blocks.')
         if args.command == 'assemble' or (args.command == 'validate' and args.output is not None):
             inputs = (args.source_dir, args.work_dir if args.command=='assemble' else args.response)
             protect_private_output(inputs, args.output)
-        if args.verbose or args.debug:
-            print(f'Task has {len(source.blocks)} source blocks.', file=sys.stderr)
         if args.command=='validate':
             with snapshot_response(args.response) as response:
                 report=validate_response(source,response)
@@ -251,10 +258,10 @@ def main(argv=None, *, package_root=None):
             result_path = args.output.resolve()
             if result_path.suffix.lower() != '.zip' or result_path.is_relative_to(args.work_dir.resolve()):
                 raise ResponseError('Export a ZIP to a separate path outside the working directory.')
-            with assemble(source,draft,args.work_dir) as outcome:
+            with phase('Assemble the complete response'), assemble(source,draft,args.work_dir) as outcome:
                 report = validate_response(source,outcome)
                 if report.complete:
-                    with output_path(args.output,force=args.force) as temporary:
+                    with phase('Publish the portable response ZIP'), output_path(args.output,force=args.force) as temporary:
                         with ZipFile(temporary,'w',ZIP_DEFLATED) as archive:
                             for name in RESPONSE_FILES:
                                 archive.write(outcome.directory/name,name)

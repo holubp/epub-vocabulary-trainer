@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from .diagnostics import note, phase
 from .archive import BookError, local_reference, member_name, read_members
 from .markup import TEXT_MEDIA, XML_BYTES, name, parse_html, parse_xml, read_content
 from .models import Diagnostic, SourceBook
@@ -88,10 +89,12 @@ def _encrypted_paths(members):
                      if name(n.tag) == 'cipherreference' and 'URI' in n.attrib)
 
 
+@phase('Extract the EPUB')
 def extract_book(path: Path) -> SourceBook:
     """Read an EPUB as a versioned, inert source with a complete chapter partition."""
     with read_members(path) as members:
-        start_hash = members.sha256()
+        with phase('Hash the original EPUB', detail=True):
+            start_hash = members.sha256()
         if members.read('mimetype', max_bytes=32) != b'application/epub+zip':
             raise BookError('mimetype: file is not an EPUB publication')
         opf = _container(members)
@@ -135,8 +138,10 @@ def extract_book(path: Path) -> SourceBook:
 
         media = {item.path: item.media for item in items.values()}
         resources = {}
-        documents = tuple(read_content(member, f'd{number:04}', members, media, encrypted, diagnostics, resources)
-                          for number, member in enumerate(primary_paths + auxiliary_paths, 1))
+        content_paths = primary_paths + auxiliary_paths
+        with phase(f'Parse {len(content_paths)} EPUB documents'):
+            documents = tuple(read_content(member, f'd{number:04}', members, media, encrypted, diagnostics, resources)
+                              for number, member in enumerate(content_paths, 1))
         primary, auxiliary = documents[:len(primary_paths)], documents[len(primary_paths):]
         blocks = tuple(block for doc in documents for block in doc.blocks)
         if not any(b.text for b in blocks) or not any(doc.blocks for doc in primary):
@@ -156,17 +161,20 @@ def extract_book(path: Path) -> SourceBook:
                     raise BookError(f'{origin}: encrypted navigation is unsupported')
                 entries = ncx_navigation(parse_xml(members.read(origin, max_bytes=XML_BYTES), origin))
 
-        navigation, chapters = build_navigation(primary, auxiliary, origin, entries, diagnostics)
-        notes = link_notes(blocks, documents, chapters, diagnostics)
-        if members.sha256() != start_hash:
-            raise BookError('The EPUB changed during extraction')
+        with phase('Build chapters and link notes'):
+            navigation, chapters = build_navigation(primary, auxiliary, origin, entries, diagnostics)
+            notes = link_notes(blocks, documents, chapters, diagnostics)
+        with phase('Recheck the open EPUB fingerprint', detail=True):
+            if members.sha256() != start_hash:
+                raise BookError('The EPUB changed during extraction')
     # Checks replacement of the pathname after the first open, not just mutation
     # of that first descriptor.
     from hashlib import file_digest
-    with path.open('rb') as stream:
+    with phase('Recheck the EPUB path fingerprint', detail=True), path.open('rb') as stream:
         if file_digest(stream, 'sha256').hexdigest() != start_hash:
             raise BookError('The EPUB path was replaced during extraction')
 
+    note(f'Extracted {len(blocks)} blocks and {len(chapters)} chapters.')
     return SourceBook(start_hash, EXTRACTION_VERSION, title, tuple(languages), blocks,
                       tuple(resources.values()), navigation, chapters,
                       tuple(anchor for doc in documents for anchor in doc.anchors),

@@ -7,6 +7,11 @@ from pathlib import Path
 import sys
 import traceback
 
+# Called as a script from an uninstalled source checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from epub_vocab.diagnostics import diagnostics, phase
+
+
 VERSION = '16.0.0'
 HASHES = {
     'GraphemeBreakProperty.txt': 'c29360bd6f7132811d701d29069541e827eb44bfc4c8fbde8c370d6982689dc1',
@@ -81,8 +86,9 @@ def main(argv=None) -> int:
     parser.add_argument('-d', '--debug', action='store_true')
     args = parser.parse_args(argv)
     try:
-        data = build(args.input_dir)
-        args.output.write_text(json.dumps(data, separators=(',', ':')) + '\n', encoding='ascii')
+        with diagnostics(args.verbose, args.debug), phase('Generate the Unicode data tables'):
+            data = build(args.input_dir)
+            args.output.write_text(json.dumps(data, separators=(',', ':')) + '\n', encoding='ascii')
     except (OSError, ValueError) as error:
         parser.exit(4, traceback.format_exc() if args.debug else f'{error}\n')
     if args.verbose or args.debug:

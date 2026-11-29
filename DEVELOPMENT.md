@@ -25,9 +25,13 @@ platform scenarios beyond those tests.
   occurrences. Practice examples refer to original source spans.
 - `index.py` validates and compiles a complete response to SQLite. Index
   generation checks bind the contents to the EPUB and detect damaged records.
+  Keep the ordered, UTF-8 JSON Lines stream identical across checksum
+  implementations. Test SQLite's encoder against the Python reference
+  before changing supported cell types, column order or serialization.
 - `preview.py`, `server.py`, `library.py`, and `web/` provide the localhost
   preview, indexed reader and trainer. Library discovery reads identity
-  metadata first. Opening a book performs full validation and pins the index.
+  metadata first. Opening a book pins the index and either verifies it fully
+  or matches its exact bytes to a local record of successful verification.
   Keep book routes and client requests prefixed so a second tab cannot switch
   the first tab's book. Compatible revisions share the progress store and keep
   separate practice sessions.
@@ -59,3 +63,12 @@ Use authored EPUB fixtures in committed tests. Keep real books, annotations,
 learner databases, and private acceptance evidence under ignored `private/`.
 Check the staged paths before committing or publishing. See the
 [requirements and decisions](docs/superpowers/requirements-ledger.md).
+
+## Diagnostics
+
+Bind `diagnostics()` at command entry. Use `phase()` around bounded work and
+release setup phases before yielding a long-lived study session. A nested
+phase shares its operation's heartbeat. The HTTP server binds a fresh
+request context and uses fixed route labels. Keep annotation payloads and
+submitted answers out of diagnostic messages. The portable runtime inventory
+in `prepare.py` includes the shared reporter.

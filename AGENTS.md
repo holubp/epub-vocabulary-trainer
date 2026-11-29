@@ -27,6 +27,9 @@ for native browser and platform checks.
 - Inspect the entire task delta before declaring completion. Report what was
   verified and any remaining blockers; distinguish local checks from deployment
   and device or browser validation.
+- Keep index verification records separate from book files and progress.
+  Invalidate prior records when validation rules change, and exercise both
+  serving entry points when changing verification behavior.
 - Add setup, run, and test commands to `README.md` when the project acquires them.
   Keep this file aligned with the actual repository rather than invented commands.
 - Keep real EPUBs, annotations, indexes, learner progress and derived evidence

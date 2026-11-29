@@ -1,10 +1,12 @@
 """Validate annotation records against the exact source used for preparation."""
 
 from bisect import bisect_left
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 
 from .annotation_graph import validate_graph
 from .contracts import check_record
+from .diagnostics import note, phase
 from .models import SourceManifest
 from .practice_records import validate_practice
 from .prepared_source import PreparedSource, prepare_source
@@ -126,21 +128,29 @@ def _coverage(source, store, problems) -> tuple[str, ...]:
     return tuple(pending)
 
 
+@phase('Validate the annotation response')
 def validate_response(manifest: SourceManifest | PreparedSource, response: ResponseSnapshot) -> ValidationReport:
     """Validate source coverage, shared meanings and both practice directions."""
     source = manifest if isinstance(manifest, PreparedSource) else prepare_source(manifest)
     problems = Problems()
-    documents = _headers(source, response, problems)
-    with indexed_records(response, problems) as (store, counts):
-        pending = _coverage(source, store, problems)
+    with phase('Check annotation headers and language profiles', detail=True):
+        documents = _headers(source, response, problems)
+    with ExitStack() as resources:
+        with phase('Read and index annotation records'):
+            store, counts = resources.enter_context(indexed_records(response, problems))
+        with phase('Check source and word coverage'):
+            pending = _coverage(source, store, problems)
         if "profiles" in documents:
-            validate_graph(source, store, documents["profiles"], problems, pending=pending)
-        pending_practice = validate_practice(source, store, problems)
+            with phase('Check grammar, meanings and expressions'):
+                validate_graph(source, store, documents["profiles"], problems, pending=pending)
+        with phase('Check practice cards and answers'):
+            pending_practice = validate_practice(source, store, problems)
     if header := documents.get('manifest'):
         for stream, count in counts.items():
             if header['counts'][stream] != count:
                 problems.add('record_count', f'manifest.json/counts/{stream}', 'Count differs from the actual stream.')
     complete = not (problems.count or pending or pending_practice)
+    note(f'{problems.count} errors, {len(pending)} unreviewed blocks and {pending_practice} missing practice directions.')
     return ValidationReport(complete, 'complete_response', tuple(problems.issues), problems.count, pending,
                             pending_practice, counts)
 

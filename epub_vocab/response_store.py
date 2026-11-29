@@ -11,6 +11,7 @@ import stat
 from tempfile import TemporaryDirectory
 from typing import Iterator
 
+from .diagnostics import phase
 from .archive import ArchiveLimits, BookError, read_zip_members
 
 STREAMS = (
@@ -220,7 +221,8 @@ def snapshot_directory(path: Path, names: tuple[str, ...], *, limits=ResponseLim
     with TemporaryDirectory(prefix='.epub-vocab-draft-', dir=_scratch_parent(path / 'draft')) as temporary:
         destination = Path(temporary)
         try:
-            _directory_snapshot(path, destination, limits, names)
+            with phase('Snapshot the editable draft'):
+                _directory_snapshot(path, destination, limits, names)
         except OSError as error:
             raise ResponseError(f'Cannot snapshot working directory: {error}') from error
         yield destination
@@ -246,13 +248,14 @@ def snapshot_response(path: Path, *, limits: ResponseLimits = ResponseLimits()) 
     with TemporaryDirectory(prefix='.epub-vocab-response-', dir=_scratch_parent(path / 'snapshot')) as temporary:
         destination = Path(temporary)
         try:
-            info = path.lstat()
-            if stat.S_ISDIR(info.st_mode):
-                hashes = _directory_snapshot(path, destination, limits)
-            elif stat.S_ISREG(info.st_mode):
-                hashes = _zip_snapshot(path, destination, limits, _witness(info))
-            else:
-                raise ResponseError('Response input must be a real directory or ZIP file')
+            with phase('Snapshot and verify annotation files'):
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode):
+                    hashes = _directory_snapshot(path, destination, limits)
+                elif stat.S_ISREG(info.st_mode):
+                    hashes = _zip_snapshot(path, destination, limits, _witness(info))
+                else:
+                    raise ResponseError('Response input must be a real directory or ZIP file')
         except (BookError, OSError) as error:
             raise ResponseError(f'Cannot snapshot response: {error}') from error
         digest = sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()

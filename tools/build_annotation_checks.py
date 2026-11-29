@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from epub_vocab.contracts import schemas
 from epub_vocab.contracts.schema_engine import verify
+from epub_vocab.diagnostics import diagnostics, phase
 
 
 def main(argv=None) -> int:
@@ -21,14 +22,15 @@ def main(argv=None) -> int:
     parser.add_argument('-d', '--debug', action='store_true')
     args = parser.parse_args(argv)
     try:
-        rules = schemas()
-        for schema in rules.values():
-            verify(schema, root=True)
-        args.output.write_text(
-            '"""Generated from contracts/v1.json by tools/build_annotation_checks.py."""\n\n'
-            + f'SCHEMAS = {pformat(rules, compact=True, width=108)}\n',
-            encoding='utf-8',
-        )
+        with diagnostics(args.verbose, args.debug), phase('Generate the annotation schema checks'):
+            rules = schemas()
+            for schema in rules.values():
+                verify(schema, root=True)
+            args.output.write_text(
+                '"""Generated from contracts/v1.json by tools/build_annotation_checks.py."""\n\n'
+                + f'SCHEMAS = {pformat(rules, compact=True, width=108)}\n',
+                encoding='utf-8',
+            )
     except (OSError, ValueError) as error:
         parser.exit(4, traceback.format_exc() if args.debug else f'{error}\n')
     if args.verbose or args.debug:

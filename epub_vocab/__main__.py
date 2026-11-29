@@ -12,6 +12,7 @@ from uuid import uuid4
 from . import __version__
 from .annotations import validate_response
 from .contracts import check_record
+from .diagnostics import diagnostics, phase
 from .epub import extract_book
 from .output import output_path, protect_private_output
 from .prepare import build_package
@@ -36,8 +37,8 @@ def _parser():
     def common(target, sub=False):
         default = argparse.SUPPRESS if sub else False
         target.add_argument('-V','--version',action='version',version=f'epub_vocab {__version__} ({EXTRACTION_VERSION})')
-        target.add_argument('-v','--verbose',action='store_true',default=default,help='Log progress to stderr.')
-        target.add_argument('-d','--debug',action='store_true',default=default,help='Include technical diagnostics.')
+        target.add_argument('-v','--verbose',action='store_true',default=default,help='Show progress, active phases and timings on stderr.')
+        target.add_argument('-d','--debug',action='store_true',default=default,help='Include verbose progress, technical details and tracebacks.')
 
     common(parser)
     commands = parser.add_subparsers(dest='command')
@@ -70,6 +71,8 @@ def _parser():
     serve.add_argument('-i','--index',type=Path)
     serve.add_argument('-u','--user-data',type=Path)
     serve.add_argument('-p','--port',type=_port,default=8765)
+    serve.add_argument('-F','--full-verify',action='store_true',
+                       help='Run full index verification when opening each book.')
     correction = commands.add_parser('reconcile', help='Review progress compatibility and optionally write a new copy.')
     correction.add_argument('-i','--index',type=Path,required=True)
     correction.add_argument('-n','--new-index',type=Path,required=True)
@@ -88,21 +91,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
+    with diagnostics(args.verbose, args.debug):
+        return _run(args, parser)
+
+
+def _run(args, parser):
     try:
         if args.command == 'reconcile':
             from .reconcile import StaleReportError, compare_progress, reconcile
 
             if args.accept_learning_resets and args.output is None:
                 parser.error('--accept-learning-resets requires --output')
-            if args.verbose or args.debug:
-                print('Comparing the selected progress against both index generations.', file=sys.stderr)
-            report = compare_progress(args.index, args.new_index, args.user_data, args.mapping)
+            with phase('Compare progress against both index generations'):
+                report = compare_progress(args.index, args.new_index, args.user_data, args.mapping)
             if not report.problems and args.output is not None:
                 if report.requires_reset_acceptance and not args.accept_learning_resets:
                     sys.stdout.buffer.write(json_bytes(report.as_dict()))
                     raise ValueError('Review the learning resets before accepting them.')
                 try:
-                    reconcile(report, args.output, accept_resets=args.accept_learning_resets)
+                    with phase('Write and verify a reconciled progress copy'):
+                        reconcile(report, args.output, accept_resets=args.accept_learning_resets)
                 except StaleReportError as error:
                     sys.stdout.buffer.write(json_bytes(error.updated_report.as_dict()))
                     raise
@@ -114,22 +122,21 @@ def main(argv: list[str] | None = None) -> int:
                     parser.error('--library uses discovered indexes and each book’s default progress')
                 from .library import serve_library
 
-                serve_library(args.library, args.port, verbose=args.verbose or args.debug, debug=args.debug)
+                serve_library(args.library, args.port, verbose=args.verbose or args.debug,
+                              debug=args.debug, full_verify=args.full_verify)
                 return 0
             if args.index is None:
                 parser.error('--book requires --index')
             from .server import serve
 
-            if args.verbose or args.debug:
-                print('Checking the EPUB, index generation and progress.', file=sys.stderr)
-            serve(args.book, args.index, args.user_data, args.port, debug=args.debug)
+            serve(args.book, args.index, args.user_data, args.port,
+                  debug=args.debug, full_verify=args.full_verify)
             return 0
         if args.command == 'ingest':
             from .index import ingest
 
-            if args.verbose or args.debug:
-                print('Validating the complete annotation response before ingestion.', file=sys.stderr)
-            generation = asdict(ingest(args.book, args.response, args.output, force=args.force))
+            with phase('Import a complete annotation response'):
+                generation = asdict(ingest(args.book, args.response, args.output, force=args.force))
             if generation['retained'] is not None:
                 generation['retained'] = str(generation['retained'])
             sys.stdout.buffer.write(json_bytes(generation))
@@ -139,13 +146,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError('Output must not replace the input book.')
             protect_private_output((args.book,), args.output)
         book = extract_book(args.book)
-        if args.verbose or args.debug:
-            print(f'Extracted {len(book.blocks)} blocks and {len(book.chapters)} chapters.',file=sys.stderr)
         if args.command == 'preview':
             from .preview import load_preview, serve_preview
-            if args.verbose or args.debug:
-                print('Validating the annotation draft.', file=sys.stderr)
-            reader = load_preview(book, args.source_dir, args.work_dir)
+            with phase('Load and validate the annotation draft'):
+                reader = load_preview(book, args.source_dir, args.work_dir)
             serve_preview(args.book, reader, args.port, verbose=args.debug)
             return 0
         if args.command == 'prepare':
@@ -155,20 +159,26 @@ def main(argv: list[str] | None = None) -> int:
             if args.output.suffix.lower() != '.zip':
                 parser.error('preparation output must have a .zip extension')
             manifest = make_manifest(book,source,args.base_language,'l'+uuid4().hex)
-            build_package(book,manifest,args.output,force=args.force)
+            with phase('Write the Codex task package'):
+                build_package(book,manifest,args.output,force=args.force)
             result = {'package':str(args.output),'source_language':manifest.source_language,
                       'base_language':manifest.base_language,'blocks':len(book.blocks),'chapters':len(book.chapters)}
             sys.stdout.buffer.write(json_bytes(result))
             return 0
         if args.index is not None:
             from .index import open_index
+            from .server import verification_cache_directory
 
             if args.output:
                 if args.output.resolve() == args.index.resolve():
                     raise ValueError('Output must not replace the index')
                 protect_private_output((args.index,), args.output)
-            with open_index(book, args.index) as reader:
-                data = {**asdict(reader.generation), 'complete': True}
+            with phase('Validate the installed index'):
+                with open_index(book, args.index, full_verify=True,
+                                verification_cache=verification_cache_directory(args.book, args.index),
+                                protected_paths=(args.book,) if args.output is None else
+                                (args.book, args.output)) as reader:
+                    data = {**asdict(reader.generation), 'complete': True}
             payload = json_bytes(data)
             sys.stdout.buffer.write(payload)
             if args.output:

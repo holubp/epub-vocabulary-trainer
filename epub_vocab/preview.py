@@ -4,17 +4,21 @@ from bisect import bisect_right
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import wraps
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from itertools import accumulate
 from pathlib import Path
 import sys
+from time import monotonic
+from traceback import extract_tb
 from urllib.parse import unquote
 
 from .annotations import validate_response
 from .archive import BookError, read_members
 from .codex_task import DRAFT_FILES, assemble
+from .diagnostics import DiagnosticLog, bind, current_log, note, phase
 from .markup import RASTER_BYTES
 from .prepared_source import json_bytes, load_prepared_source, prepare_source
 from .response_store import ResponseError, decode_json, snapshot_directory
@@ -309,16 +313,57 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
         library_page = (resources.joinpath('library.html').read_bytes(), 'text/html; charset=utf-8')
         assets['/library.js'] = (resources.joinpath('library.js').read_bytes(), 'text/javascript; charset=utf-8')
 
+    log = current_log() or (DiagnosticLog(debug=True) if verbose else None)
+
+    def request_kind(target):
+        path = target.partition('?')[0]
+        if path.startswith('/books/'):
+            path = '/' + path.split('/', 3)[-1] if path.count('/') >= 3 else ''
+        if path == '/':
+            return 'page'
+        if path in assets:
+            return 'asset'
+        for prefix, label in (
+            ('/api/book', 'book info'), ('/api/library', 'library listing'),
+            ('/api/chapters/', 'chapter'), ('/api/lookup/', 'word lookup'),
+            ('/api/vocabulary/', 'vocabulary'), ('/api/images/', 'image'),
+            ('/api/practice/', 'practice'),
+            ('/api/position', 'reading position'), ('/api/selection', 'study selection'),
+        ):
+            if (prefix.endswith('/') and path.startswith(prefix)) or (
+                    not prefix.endswith('/') and (path == prefix or path.startswith(prefix + '-occurrences/'))):
+                return label
+        return 'unknown route'
+
+    def report_request(handler):
+        @wraps(handler)
+        def wrapped(self):
+            if log is None:
+                return handler(self)
+            target = request_kind(self.path)
+            scope = f'HTTP {self.command} #{log.request_id()} {target}'
+            self.response_status = None
+            started = monotonic()
+            with bind(log, scope):
+                note('Request started.', detail=True)
+                try:
+                    return handler(self)
+                finally:
+                    status = self.response_status or 'no response'
+                    note(f'Request ended with {status} in {monotonic() - started:.2f}s.', detail=True)
+        return wrapped
+
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             self.request.settimeout(10)
             super().setup()
 
         def log_message(self, format, *args):
-            if verbose:
-                super().log_message(format, *args)
+            # BaseHTTPRequestHandler's default line includes the raw request target.
+            pass
 
         def _reply(self, status, payload, mime='application/json; charset=utf-8'):
+            self.response_status = status
             self.send_response(status)
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(payload)))
@@ -351,6 +396,7 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
             with library.use(prefix) as study:
                 yield '/' + route, study
 
+        @report_request
         def do_GET(self):
             if not self._trusted():
                 self._reply(403, json_bytes({'error': 'Use this server’s local address.'}))
@@ -391,11 +437,13 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
                 position = state.position()
                 data = asdict(position) if position is not None else None
             elif parent == '/api/chapters':
-                data = view.chapter(identifier)
+                with phase('Render the chapter', detail=True):
+                    data = view.chapter(identifier)
             elif parent == '/api/lookup':
                 data = view.lookup(identifier)
             elif parent == '/api/vocabulary':
-                data = view.vocabulary(identifier)
+                with phase('Load the vocabulary list', detail=True):
+                    data = view.vocabulary(identifier)
             elif parent == '/api/images':
                 resource = view.resources[identifier]
                 with read_members(epub) as members:
@@ -465,9 +513,11 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
             except (OSError, ValueError):
                 self._reply(409, json_bytes({'error': 'The book or its study data is unavailable.'}))
 
+        @report_request
         def do_PUT(self):
             self._study_action()
 
+        @report_request
         def do_POST(self):
             self._study_action(practice_action=True)
 
@@ -480,10 +530,23 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
         # Let in-flight transactions finish before the index and progress close.
         daemon_threads = False
 
-    with LocalServer(('127.0.0.1', port), Handler) as server:
+        def handle_error(self, request, address):
+            if log is None:
+                return super().handle_error(request, address)
+            error = sys.exception()
+            frame = extract_tb(error.__traceback__)[-1]
+            location = f'{Path(frame.filename).name}:{frame.lineno} in {frame.name}'
+            log.write('HTTP', f'Request handler failed ({type(error).__name__} at {location}).')
+
+    with phase('Bind the localhost listener', detail=True):
+        listener = LocalServer(('127.0.0.1', port), Handler)
+    with listener as server:
         print(f'http://127.0.0.1:{server.server_port}/', flush=True)
+        if library is not None:
+            note('Library listener ready. A book is validated when first opened.')
+        else:
+            note('Reader listener ready.')
         try:
             server.serve_forever()
         except KeyboardInterrupt:
-            if verbose:
-                print('Preview stopped.', file=sys.stderr)
+            note('Reader server stopped.')

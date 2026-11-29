@@ -119,6 +119,25 @@ lookups and pending paragraphs remain readable. The preview loads a snapshot
 at startup. Restart it after editing the draft. Saved vocabulary and practice
 are available when you switch to a complete indexed study session.
 
+## Verify a book index
+
+The server runs a full check the first time it opens an EPUB and index.
+On later launches, it hashes the index file and reuses the successful check
+if the file, EPUB, revision, and validator version match. Verification records
+are local and separate from the book and progress. For inputs under this
+repository's `private/`, the records also stay there.
+
+Use `-F` or `--full-verify` with `serve` to run a fresh check when the book opens.
+In library mode this applies to each book when first selected.
+
+```sh
+python -m epub_vocab serve --library private/ --full-verify
+python -m epub_vocab validate -b private/book.epub -i private/book.sqlite3
+```
+
+Use `--verbose` to see whether the server ran a full check or reused a
+verification record. Close the server before replacing or editing an index.
+
 ## Back up or correct a study
 
 The server prints the progress database path. Each book and language pair has
@@ -163,6 +182,25 @@ command succeeds.
   When progress belongs to an older index, see the correction workflow above.
 - **Need a command's options?** Use `python -m epub_vocab COMMAND --help`.
   All Python commands provide `-v` / `--verbose` and `-d` / `--debug`.
+
+### See what the server is doing
+
+```sh
+python -m epub_vocab serve --library "private/" --verbose
+python -m epub_vocab serve --library "private/" --debug
+```
+
+**Verbose** reports each major phase, counts, elapsed time, and a periodic
+update during slow steps. The library can be ready while a book still needs
+its first validation. When you select a book, look for EPUB extraction,
+SQLite integrity and checksum checks, and progress database setup.
+
+**Debug** includes verbose output and adds finer steps, counts of rows checked,
+request timing, and CLI tracebacks. If another request is already opening the
+study, the log identifies the wait. A `Still running` line reports elapsed time
+in that phase. The URL or JSON result stays on stdout. Diagnostics go to stderr,
+which can be saved with `2> server.log`. CLI failures and the progress-database
+notice can include local file paths.
 
 See [development and tests](DEVELOPMENT.md) and the
 [acceptance checklist](docs/acceptance.md) for verification details.

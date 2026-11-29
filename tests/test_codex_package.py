@@ -66,6 +66,8 @@ class CodexPackageTests(_PackageTestMixin, unittest.TestCase):
         result = self.command(target/'task.py','validate','--response',self.out,'--verbose','--debug')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout),json.loads(json.dumps(expected.to_dict())))
+        self.assertIn('Load and verify the prepared source', result.stderr)
+        self.assertIn('Check practice cards and answers', result.stderr)
 
     def test_partial_paragraph_status_and_no_export(self):
         target = self.create_package()
