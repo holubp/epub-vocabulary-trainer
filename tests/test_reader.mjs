@@ -376,9 +376,10 @@ test('whole-book vocabulary from the overview sorts headwords and keeps the book
   const current = reader(null, {
     pathname: '/books/id/', search: '?vocabulary=all', study: true,
     wholeVocabulary: [
-      { lemma: 'Wald', article: 'der', kind: 'sense' },
-      { lemma: 'Bein', article: 'das', kind: 'sense' },
-      { lemma: 'Apfel', article: 'der', kind: 'sense' },
+      { lemma: 'Wald', article: 'der', kind: 'sense', state: 'to_practise', translation: 'les' },
+      { lemma: 'Bein', article: 'das', kind: 'sense', state: 'to_practise', translation: 'noha' },
+      { lemma: 'Apfel', article: 'der', kind: 'sense', state: 'to_practise', translation: 'jablko' },
+      { lemma: 'Amme', kind: 'sense', state: 'known', translation: 'chůva' },
     ],
   });
   await nextTick();
@@ -387,6 +388,24 @@ test('whole-book vocabulary from the overview sorts headwords and keeps the book
   assert.equal(current.elements.get('#vocabulary').open, true);
   const names = current.elements.get('#vocabulary-list').children.map(row => row.children[0].textContent);
   assert.deepEqual(names, ['der Apfel', 'das Bein', 'der Wald']);
+  const direction = current.elements.get('#vocabulary-direction');
+  direction.value = 'base_to_source';
+  direction.listeners.get('change')();
+  const list = current.elements.get('#vocabulary-list');
+  assert.deepEqual(list.children.map(row => row.children[0].textContent), ['jablko', 'les', 'noha']);
+  const toggle = current.elements.get('#vocabulary-toggle-answers');
+  toggle.listeners.get('click')();
+  assert.ok(list.children.every(row => !row.children.some(cell => cell.textContent === 'der Apfel')));
+  const filter = current.elements.get('#vocabulary-filter');
+  filter.value = 'der Apfel';
+  filter.listeners.get('input')();
+  assert.equal(list.children.length, 0);
+  filter.value = '';
+  toggle.listeners.get('click')();
+  assert.equal(list.children[0].children[1].textContent, 'der Apfel');
+  const controls = list.children[0].children.at(-1);
+  await controls.children.find(button => button.textContent === 'Mark known').listeners.get('click')();
+  assert.deepEqual(list.children.map(row => row.children[0].textContent), ['les', 'noha']);
   await current.elements.get('#next').listeners.get('click')();
   assert.equal(current.window.location.search, '?chapter=c00002');
 });

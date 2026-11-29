@@ -70,7 +70,9 @@ class IndexedView(Preview):
         scope = None if chapter_id == 'all' else chapter_id
         rows = []
         with self._reads:
-            for entry in self.index.vocabulary(scope):
+            saved = [key for key, selection in self.progress.selection_snapshot().items()
+                     if selection.state == 'to_practise']
+            for entry in self.index.selected_vocabulary(scope, saved):
                 kind = entry['kind']
                 surface = self.index.surface(entry['surface'])
                 owners = [owner for span, owner in self.chapter_owners.get(surface['block'], ())
@@ -84,7 +86,8 @@ class IndexedView(Preview):
                 else:
                     row = self._present_entry(kind, entry, entry['lemma'],
                                               language=self.source.source_language, location=location)
-                rows.append(row)
+                if row['state'] == 'to_practise':
+                    rows.append(row)
         return {'chapter': scope, 'entries': rows}
 
     def update_position(self, data):

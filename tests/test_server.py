@@ -60,14 +60,19 @@ class ServerTests(unittest.TestCase):
         selection = {'kind': 'sense', 'id': 'm-verb', 'state': 'to_practise', 'operation': 'save-verb'}
         with self.running(book, index) as address:
             self.assertTrue(self.get(address, '/api/book')['study_enabled'])
+            self.assertEqual(self.get(address, '/api/vocabulary/all')['entries'], [])
             self.assertEqual(self.get(address, '/api/lookup/s7')['analyses'][0]['lemma'], 'aufbauen')
             self.assertEqual(self.put(address, '/api/position', position), position)
             self.assertEqual(self.put(address, '/api/selection', selection)['revision'], 1)
             entries = self.get(address, '/api/vocabulary/' + chapter.id)['entries']
-            self.assertEqual(next(row for row in entries if row['id'] == 'm-verb')['state'], 'to_practise')
-            self.assertEqual(next(row for row in entries if row['id'] == 'phrase')['state'], 'unreviewed')
-            phrase = {'kind': 'phrase', 'id': 'phrase', 'state': 'known', 'operation': 'know-phrase'}
-            self.assertEqual(self.put(address, '/api/selection', phrase)['state'], 'known')
+            self.assertEqual([(row['id'], row['state']) for row in entries], [('m-verb', 'to_practise')])
+            phrase = {'kind': 'phrase', 'id': 'phrase', 'state': 'to_practise', 'operation': 'save-phrase'}
+            self.assertEqual(self.put(address, '/api/selection', phrase)['state'], 'to_practise')
+            self.assertEqual({row['id'] for row in self.get(address, '/api/vocabulary/all')['entries']},
+                             {'m-verb', 'phrase'})
+            known = {**phrase, 'state': 'known', 'operation': 'know-phrase'}
+            self.assertEqual(self.put(address, '/api/selection', known)['state'], 'known')
+            self.assertEqual([row['id'] for row in self.get(address, '/api/vocabulary/all')['entries']], ['m-verb'])
             self.assertEqual(self.put(address, '/api/selection', selection)['revision'], 1)
             self.assertEqual(self.get(address, '/api/lookup/s1')['analyses'][0]['state'], 'to_practise')
         with self.running(book, index) as address:

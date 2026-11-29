@@ -50,8 +50,10 @@ test progress file. Record the operating system, Python, browser, input method
 and progress filesystem.
 
 - Save a word from a lookup in one tab. Open chapter vocabulary in a second
-  tab and confirm the saved state. Mark the word Known there. Reopen the
-  lookup and confirm Known. Restart the server and confirm the same state.
+  tab and confirm that the saved word is listed. Switch to whole-book scope,
+  reverse the direction, and hide the answers. Mark the word Known and confirm
+  it disappears. Reopen the lookup and confirm Known. Restart the server and
+  confirm the same state.
 - Open a practice card in one tab, mark its entry Known in the other tab,
   and submit the old card. Confirm cancellation. Reload practice and check
   the entry is absent.

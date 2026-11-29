@@ -44,13 +44,13 @@ how you run Python 3.
 - **Click or tap the translation itself** to save a word. To save a phrase,
   click its translation in the **Expression** section. Saving changes the
   status to **To practise**.
-- Open **Chapter vocabulary** to review entries before reading. Use
-  **Practise** to save an entry and **Mark known** to exclude it from practice.
-  **Clear** returns it to the unreviewed state. Entries labeled as grammar
-  references, names, or parts of an expression may be available for lookup only.
-- Choose **Vocabulary A–Z** from the overview to see the whole book's list.
-  Search by headword or translation. Articles are displayed, and sorting uses
-  the headword, so *das Bein* appears under **B**.
+- Open **Chapter vocabulary** for the saved entries in the current chapter,
+  or choose **Vocabulary A–Z** from the overview for the saved entries in the
+  whole book. Both lists show only words and expressions marked **To practise**.
+  Choose the direction to sort by the language you want to see first.
+  Articles are displayed alongside headwords, so *das Bein* appears under **B**.
+  Use **Hide answers** to test yourself with the first language visible.
+  **Mark known** or **Clear** removes an entry from the list.
 - Expand **In the book** to see the original passage and highlighted
   components. Use **A−** and **A+** to adjust reading text. On a touchscreen,
   swipe horizontally across the passage to change chapters.

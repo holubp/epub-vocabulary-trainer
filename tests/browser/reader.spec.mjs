@@ -109,7 +109,7 @@ test('reader and chapter review share saved state across browser tabs', async ({
       });
       await expect(entry.getByRole('status')).toHaveText('To practise');
       await entry.getByRole('button', { name: 'Mark known' }).click();
-      await expect(entry.getByRole('status')).toHaveText('Known');
+      await expect(entry).toHaveCount(0);
 
       await page.reload();
       await word(page, 's1').click();
@@ -122,6 +122,9 @@ test('reader and chapter review share saved state across browser tabs', async ({
 
 test('the book overview opens whole-book practice and alphabetical vocabulary', async ({ page }) => {
   await open(page, 'study', async () => {
+    await word(page, 's1').click();
+    await page.getByRole('button', { name: 'postavit, add to practice' }).click();
+    await expect(page.locator('#lookup').getByRole('status')).toHaveText('To practise');
     await page.getByRole('link', { name: 'Book overview' }).click();
     await page.getByRole('link', { name: 'Practise whole book' }).click();
     await expect(page.locator('#practice-scope')).toHaveValue('all');
@@ -130,7 +133,12 @@ test('the book overview opens whole-book practice and alphabetical vocabulary', 
     await page.getByRole('link', { name: 'Vocabulary A–Z' }).click();
     await expect(page.locator('#vocabulary-scope')).toHaveValue('all');
     const names = page.locator('#vocabulary-list .vocabulary-term');
-    await expect(names.first()).toHaveText('aufbauen');
+    await expect(names).toHaveText(['aufbauen']);
+    const vocabulary = page.locator('#vocabulary');
+    await vocabulary.getByLabel('Direction').selectOption('base_to_source');
+    await expect(names).toHaveText(['postavit']);
+    await vocabulary.getByRole('button', { name: 'Hide answers' }).click();
+    await expect(vocabulary.locator('.vocabulary-meaning')).toHaveCount(0);
   });
 });
 
@@ -212,7 +220,7 @@ test('reader interaction makes no non-loopback request', async ({ page }) => {
     await word(page, 's3').click();
     await expect(page.locator('#lookup')).toContainText('im Hof');
     await page.getByRole('button', { name: 'Chapter vocabulary' }).click();
-    await expect(page.locator('#vocabulary-list')).toContainText('aufbauen');
+    await expect(page.locator('#vocabulary-status')).toContainText('No words or expressions marked To practise');
     await page.keyboard.press('Escape');
     await word(page, 's1').click();
     const lookup = page.locator('#lookup');

@@ -20,6 +20,9 @@ const chapterVocabulary = document.querySelector('#chapter-vocabulary');
 const vocabularyDialog = document.querySelector('#vocabulary');
 const vocabularyTitle = document.querySelector('#vocabulary-title');
 const vocabularyScope = document.querySelector('#vocabulary-scope');
+const vocabularyDirection = document.querySelector('#vocabulary-direction');
+const vocabularyToggle = document.querySelector('#vocabulary-toggle-answers');
+let vocabularyAnswersHidden = false;
 const moreVocabulary = document.querySelector('#more-vocabulary');
 const vocabularyFilter = document.querySelector('#vocabulary-filter');
 const vocabularyStatus = document.querySelector('#vocabulary-status');
@@ -241,12 +244,12 @@ function updateHighlights(word, related) {
   }
 }
 
-function selectionControls(entry, translationButton = null) {
+function selectionControls(entry, translationButton = null, onChange = null) {
   const controls = document.createElement('div');
   controls.className = 'selection-controls';
   const status = textNode('span', '', 'label');
   status.setAttribute('role', 'status');
-  const practise = entry.trainable ? translationButton || textNode('button', 'Practise') : null;
+  const practise = entry.trainable && !onChange ? translationButton || textNode('button', 'Practise') : null;
   const known = textNode('button', '');
   known.type = 'button';
   const clear = textNode('button', 'Clear');
@@ -284,6 +287,7 @@ function selectionControls(entry, translationButton = null) {
       entry.state = result.state;
       entry.revision = result.revision;
       update();
+      onChange?.();
     } catch {
       update();
       status.textContent = 'Could not update vocabulary.';
@@ -524,34 +528,57 @@ async function showVocabularyLocation(location) {
 }
 
 function renderVocabulary() {
+  const reverse = studyEnabled && vocabularyDirection.value === 'base_to_source';
+  const hideAnswers = studyEnabled && vocabularyAnswersHidden;
+  const collator = new Intl.Collator(vocabularyLocale(reverse ? baseLanguage : sourceLanguage),
+                                    { sensitivity: 'base', numeric: true });
+  vocabularyToggle.setAttribute('aria-pressed', String(hideAnswers));
+  document.querySelector('#vocabulary-filter-label').textContent = hideAnswers
+    ? 'Find a prompt' : 'Find a word or meaning';
   const query = searchText(vocabularyFilter.value);
-  const matches = vocabularyEntries.filter(entry =>
-    [[entry.article, entry.lemma].filter(Boolean).join(' '), entry.translation, entry.gloss]
-      .some(value => value && searchText(value).includes(query)));
+  const entries = vocabularyEntries.filter(entry => !studyEnabled || entry.state === 'to_practise');
+  const matches = entries.map(entry => {
+    const source = [entry.article, entry.lemma].filter(Boolean).join(' ');
+    const base = entry.translation || entry.gloss || '';
+    return { entry, prompt: reverse ? base : source, answer: reverse ? source : base,
+             sortKey: reverse ? base : entry.lemma };
+  }).filter(({ entry, prompt, answer }) => {
+    const searchable = hideAnswers ? [prompt] : [prompt, answer, entry.gloss];
+    return !query || searchable.some(value => value && searchText(value).includes(query));
+  });
+  matches.sort((a, b) => collator.compare(a.sortKey, b.sortKey));
   const visible = matches.slice(0, vocabularyLimit);
   moreVocabulary.hidden = visible.length >= matches.length;
   if (visible.length) {
     vocabularyStatus.textContent = 'Showing ' + visible.length + ' of ' + matches.length + ' entries.';
   } else {
-    vocabularyStatus.textContent = vocabularyEntries.length
-      ? 'No matching words or expressions.' : 'Vocabulary review is pending for this selection.';
+    vocabularyStatus.textContent = entries.length ? 'No matching words or expressions.'
+      : studyEnabled ? 'No words or expressions marked To practise in this scope.'
+      : 'Vocabulary review is pending for this selection.';
   }
-  vocabularyList.replaceChildren(...visible.map(entry => {
+  vocabularyList.replaceChildren(...visible.map(({ entry, prompt, answer }) => {
     const row = document.createElement('li');
-    const name = [entry.article, entry.lemma].filter(Boolean).join(' ');
-    const term = textNode(entry.location ? 'button' : 'strong', name, 'vocabulary-term');
+    const term = textNode(entry.location ? 'button' : 'strong', prompt, 'vocabulary-term');
     if (entry.location) {
       term.type = 'button';
       term.title = 'Show in passage';
-      term.setAttribute('aria-label', 'Show ' + name + ' in the passage');
+      term.setAttribute('aria-label', 'Show ' + prompt + ' in the passage');
       term.addEventListener('click', () => showVocabularyLocation(entry.location));
     }
-    term.lang = entry.language || sourceLanguage;
-    const meaning = textNode('span', entry.translation || entry.gloss, 'vocabulary-meaning');
-    meaning.lang = baseLanguage;
-    row.append(term, meaning);
+    const termLanguage = entry.language || sourceLanguage;
+    term.lang = reverse ? baseLanguage : termLanguage;
+    row.append(term);
+    if (!hideAnswers) {
+      const meaning = textNode('span', answer, 'vocabulary-meaning');
+      meaning.lang = reverse ? termLanguage : baseLanguage;
+      row.append(meaning);
+    }
     if (entry.kind === 'phrase') row.append(textNode('span', 'Expression', 'label'));
-    if (studyEnabled) row.append(selectionControls(entry));
+    if (studyEnabled) row.append(selectionControls(entry, null, () => {
+      if (!vocabularyDialog.open || !vocabularyEntries.includes(entry)) return;
+      renderVocabulary();
+      vocabularyFilter.focus();
+    }));
     return row;
   }));
 }
@@ -560,9 +587,13 @@ async function loadVocabulary() {
   const version = ++vocabularyVersion;
   const wholeBook = vocabularyScope.value === 'all';
   const chapter = chapters.find(entry => entry.id === shownChapter);
-  vocabularyTitle.textContent = wholeBook ? 'Whole-book vocabulary' : 'Chapter vocabulary · ' + chapter.label;
+  const title = wholeBook ? 'Whole-book vocabulary' : 'Chapter vocabulary · ' + chapter.label;
+  vocabularyTitle.textContent = studyEnabled ? title + ' · To practise' : title;
   vocabularyLimit = vocabularyPageSize;
   vocabularyFilter.disabled = true;
+  vocabularyDirection.disabled = true;
+  vocabularyToggle.disabled = true;
+  vocabularyEntries = [];
   moreVocabulary.hidden = true;
   vocabularyStatus.textContent = 'Loading vocabulary…';
   vocabularyList.replaceChildren();
@@ -570,18 +601,19 @@ async function loadVocabulary() {
     const scope = wholeBook ? 'all' : shownChapter;
     const result = await request('/api/vocabulary/' + encodeURIComponent(scope));
     if (version !== vocabularyVersion) return;
-    const names = new Intl.Collator(vocabularyLocale(), { sensitivity: 'base', numeric: true });
-    vocabularyEntries = result.entries.sort((a, b) => names.compare(a.lemma, b.lemma));
+    vocabularyEntries = result.entries;
     vocabularyFilter.disabled = false;
+    vocabularyDirection.disabled = false;
+    vocabularyToggle.disabled = false;
     renderVocabulary();
   } catch (error) {
     if (version === vocabularyVersion) vocabularyStatus.textContent = error.message;
   }
 }
 
-function vocabularyLocale() {
+function vocabularyLocale(language) {
   try {
-    return sourceLanguage ? Intl.getCanonicalLocales(sourceLanguage) : undefined;
+    return language ? Intl.getCanonicalLocales(language) : undefined;
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return undefined;
@@ -592,6 +624,7 @@ function openVocabulary(scope = 'chapter') {
   if (!shownChapter || vocabularyDialog.open) return;
   clearLookup();
   vocabularyFilter.value = '';
+  document.querySelector('#vocabulary-study-options').hidden = !studyEnabled;
   vocabularyScope.value = scope;
   vocabularyDialog.showModal();
   return loadVocabulary();
@@ -600,6 +633,14 @@ function openVocabulary(scope = 'chapter') {
 chapterVocabulary.addEventListener('click', () => openVocabulary());
 
 vocabularyScope.addEventListener('change', loadVocabulary);
+vocabularyDirection.addEventListener('change', () => {
+  vocabularyLimit = vocabularyPageSize;
+  renderVocabulary();
+});
+vocabularyToggle.addEventListener('click', () => {
+  vocabularyAnswersHidden = !vocabularyAnswersHidden;
+  renderVocabulary();
+});
 vocabularyFilter.addEventListener('input', () => {
   vocabularyLimit = vocabularyPageSize;
   renderVocabulary();

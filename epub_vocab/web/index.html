@@ -58,7 +58,15 @@
       <option value="chapter">Current chapter</option>
       <option value="all">Whole book</option>
     </select>
-    <label for="vocabulary-filter">Find a word or meaning</label>
+    <div id="vocabulary-study-options" hidden>
+      <label for="vocabulary-direction">Direction</label>
+      <select id="vocabulary-direction">
+        <option value="source_to_base">Book language to translation</option>
+        <option value="base_to_source">Translation to book language</option>
+      </select>
+      <button type="button" id="vocabulary-toggle-answers" aria-pressed="false">Hide answers</button>
+    </div>
+    <label for="vocabulary-filter" id="vocabulary-filter-label">Find a word or meaning</label>
     <input type="search" id="vocabulary-filter">
     <p id="vocabulary-status" role="status"></p>
     <ul id="vocabulary-list"></ul>

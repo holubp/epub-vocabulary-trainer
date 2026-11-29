@@ -610,6 +610,28 @@ class IndexReader:
                                for row in self._targets(stream, key, 'phrase'))
         return {'components': components, 'phrases': phrases}
 
+    def selected_vocabulary(self, chapter_id, entries):
+        """Read only saved entries with an occurrence in the requested scope."""
+        if chapter_id is not None:
+            self.chapter(chapter_id)
+        for kind, key in entries:
+            stream, occurrence_stream = {
+                'sense': ('senses', 'components'),
+                'phrase': ('phrases', 'phrase-uses'),
+            }[kind]
+            surface, = self._connection.execute("""
+                SELECT MIN(member.target) FROM edge AS definition
+                JOIN edge AS member ON member.stream=definition.stream AND member.key=definition.key
+                WHERE definition.target_stream=? AND definition.target=? AND definition.role=?
+                  AND definition.stream=? AND member.role='surface'
+                  AND (? IS NULL OR EXISTS (
+                      SELECT 1 FROM location
+                      WHERE chapter=? AND stream=member.target_stream AND surface=member.target
+                  ))
+            """, (stream, key, kind, occurrence_stream, chapter_id, chapter_id)).fetchone()
+            if surface is not None:
+                yield {**self._record(stream, key), 'kind': kind, 'surface': surface}
+
     def vocabulary(self, chapter_id=None):
         if chapter_id is None:
             rows = self._connection.execute('''

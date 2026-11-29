@@ -35,6 +35,9 @@ platform scenarios beyond those tests.
   Keep book routes and client requests prefixed so a second tab cannot switch
   the first tab's book. Compatible revisions share the progress store and keep
   separate practice sessions.
+  The indexed vocabulary list starts from saved practice selections and
+  resolves their occurrences through the index. Scope limits occurrences
+  to the selected chapter. The browser sorts by the displayed prompt language.
 - `progress.py`, `practice_state.py`, and `reconcile.py` own mutable progress
   and compatibility checks. Keep imported index generations immutable.
   Reconciliation writes a verified copy after explicit acceptance of resets.

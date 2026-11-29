@@ -264,6 +264,8 @@ button:disabled { opacity: .45; }
 .vocabulary-meaning { color: var(--accent); }
 
 #vocabulary-scope { display: block; width: 100%; margin-bottom: .7rem; }
+#vocabulary-study-options { margin-bottom: .7rem; }
+#vocabulary-direction { max-width: 100%; }
 #more-vocabulary { margin-top: .8rem; }
 
 #vocabulary-list button.vocabulary-term {

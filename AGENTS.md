@@ -37,6 +37,8 @@ for native browser and platform checks.
 - Check that library discovery only chooses candidates. Opening a book must
   still validate the exact index. Keep browser requests scoped to each book and
   preserve active practice when another tab opens a compatible revision.
+- Check that both indexed vocabulary scopes list only entries marked
+  To practise, and that hidden answers are excluded from the list search.
 
 ## Delegation
 
