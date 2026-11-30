@@ -39,6 +39,9 @@ for native browser and platform checks.
   preserve active practice when another tab opens a compatible revision.
 - Check that both indexed vocabulary scopes list only entries marked
   To practise, and that hidden answers are excluded from the list search.
+- Review all linked occurrences before promoting a shared grammatical
+  sense. Verify both new exercise directions and the progress reconciliation
+  report before recommending the replacement index.
 
 ## Delegation
 

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Iterator
 
 from .diagnostics import phase
-from .archive import ArchiveLimits, BookError, read_zip_members
+from .archive import ArchiveLimits, BookError, read_members, read_zip_members
 
 STREAMS = (
     'surfaces', 'grammar', 'lexemes', 'senses', 'groups', 'components',
@@ -189,15 +189,24 @@ def _directory_snapshot(path, destination, limits, names=RESPONSE_FILES):
     return hashes
 
 
-def _zip_snapshot(path, destination, limits, before):
-    hashes = {}
-    archive_limits = ArchiveLimits(
+def _response_archive_limits(limits):
+    return ArchiveLimits(
         members=len(RESPONSE_FILES), archive_bytes=limits.archive_bytes,
         expanded_bytes=limits.expanded_bytes, member_bytes=limits.member_bytes,
     )
+
+
+def check_response_zip(path: Path, limits: ResponseLimits) -> None:
+    """Verify a newly built response ZIP fits the normal transport limits."""
+    with read_members(path, _response_archive_limits(limits)) as archive:
+        _member_set(set(archive.names))
+
+
+def _zip_snapshot(path, destination, limits, before):
+    hashes = {}
     with _open_checked(path, before) as stream:
         identity = _digest_stream(stream, limits.archive_bytes, path.name)
-        with read_zip_members(stream, archive_limits) as archive:
+        with read_zip_members(stream, _response_archive_limits(limits)) as archive:
             _member_set(set(archive.names))
             for name in RESPONSE_FILES:
                 with archive.open_member(name) as member:
@@ -243,9 +252,11 @@ def file_rows(path: Path, limit=1024 * 1024):
 
 
 @contextmanager
-def snapshot_response(path: Path, *, limits: ResponseLimits = ResponseLimits()) -> Iterator[ResponseSnapshot]:
+def snapshot_response(path: Path, *, limits: ResponseLimits = ResponseLimits(),
+                      scratch_parent: Path | None = None) -> Iterator[ResponseSnapshot]:
     """Copy a bounded, verified member inventory before interpreting its contents."""
-    with TemporaryDirectory(prefix='.epub-vocab-response-', dir=_scratch_parent(path / 'snapshot')) as temporary:
+    location = scratch_parent if scratch_parent is not None else _scratch_parent(path / 'snapshot')
+    with TemporaryDirectory(prefix='.epub-vocab-response-', dir=location) as temporary:
         destination = Path(temporary)
         try:
             with phase('Snapshot and verify annotation files'):

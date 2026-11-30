@@ -54,11 +54,18 @@ def _parser():
     validation_input.add_argument('-r','--response',type=Path)
     validation_input.add_argument('-i','--index',type=Path)
     validate.add_argument('-o','--output',type=Path)
+    validate.add_argument('-H', '--response-fingerprint', action='store_true',
+                          help='Include the validated response fingerprint in JSON.')
     ingest = commands.add_parser('ingest', help='Compile a complete response into a local index.')
     ingest.add_argument('-b','--book',type=Path,required=True)
     ingest.add_argument('-r','--response',type=Path,required=True)
     ingest.add_argument('-o','--output',type=Path,required=True)
     ingest.add_argument('-f','--force',action='store_true')
+    promotion = commands.add_parser('promote-practice', help='Compile reviewed practice additions for an existing response.')
+    promotion.add_argument('-b','--book',type=Path,required=True)
+    promotion.add_argument('-r','--response',type=Path,required=True)
+    promotion.add_argument('-m','--review',type=Path,required=True,help='JSON file with reviewed senses and practice intents.')
+    promotion.add_argument('-o','--output',type=Path,required=True,help='New response ZIP.')
     preview = commands.add_parser('preview', help='Read a validated partial draft on localhost.')
     preview.add_argument('-b','--book',type=Path,required=True)
     preview.add_argument('-s','--source-dir',type=Path,required=True)
@@ -80,7 +87,7 @@ def _parser():
     correction.add_argument('-m','--mapping',type=Path)
     correction.add_argument('-o','--output',type=Path)
     correction.add_argument('-a','--accept-learning-resets',action='store_true')
-    for command in (prepare,validate,ingest,preview,serve,correction):
+    for command in (prepare,validate,ingest,promotion,preview,serve,correction):
         common(command,sub=True)
     return parser
 
@@ -97,6 +104,17 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args, parser):
     try:
+        if args.command == 'promote-practice':
+            from .annotations import AnnotationError
+            from .practice_promotion import promote_practice
+
+            try:
+                count = promote_practice(args.book, args.response, args.review, args.output)
+            except AnnotationError as error:
+                sys.stdout.buffer.write(json_bytes(error.report.to_dict()))
+                raise
+            sys.stdout.buffer.write(json_bytes({'response': str(args.output), 'practice_directions_added': count}))
+            return 0
         if args.command == 'reconcile':
             from .reconcile import StaleReportError, compare_progress, reconcile
 
@@ -166,6 +184,8 @@ def _run(args, parser):
             sys.stdout.buffer.write(json_bytes(result))
             return 0
         if args.index is not None:
+            if args.response_fingerprint:
+                parser.error('--response-fingerprint requires --response')
             from .index import open_index
             from .server import verification_cache_directory
 
@@ -194,7 +214,10 @@ def _run(args, parser):
                 raise ResponseError(f'manifest.json{field}: {description}')
             manifest = make_manifest(book,document['source_language'],document['base_language'],document['lineage'])
             report = validate_response(manifest,response)
-        payload = json_bytes(report.to_dict())
+            result = report.to_dict()
+            if args.response_fingerprint:
+                result['response_fingerprint'] = response.fingerprint
+        payload = json_bytes(result)
         sys.stdout.buffer.write(payload)
         if args.output:
             with output_path(args.output) as temporary:

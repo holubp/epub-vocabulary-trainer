@@ -28,6 +28,9 @@ platform scenarios beyond those tests.
   Keep the ordered, UTF-8 JSON Lines stream identical across checksum
   implementations. Test SQLite's encoder against the Python reference
   before changing supported cell types, column order or serialization.
+- `practice_promotion.py` applies reviewed same-ID promotions to a response
+  snapshot, compiles both directions with the existing practice builder,
+  and validates the combined response before publishing a ZIP.
 - `preview.py`, `server.py`, `library.py`, and `web/` provide the localhost
   preview, indexed reader and trainer. Library discovery reads identity
   metadata first. Opening a book pins the index and either verifies it fully

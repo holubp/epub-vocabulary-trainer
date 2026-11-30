@@ -140,6 +140,10 @@ verification record. Close the server before replacing or editing an index.
 
 ## Back up or correct a study
 
+To add exercises for reviewed lookup-only grammatical meanings, use
+`promote-practice` with the retained response and a reviewed list of examples.
+[Practice promotion workflow](docs/annotation-format.md#enable-practice-for-a-reviewed-grammatical-sense)
+
 The server prints the progress database path. Each book and language pair has
 its own default file. For single-book mode, pass `--user-data` to choose a
 different file. If an input is in the repository's `private/` directory,

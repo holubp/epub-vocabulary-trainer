@@ -180,6 +180,74 @@ class ReconcileTests(unittest.TestCase):
             binding = dict(db.execute('SELECT name,value FROM binding'))
             self.assertEqual(binding['revision'], self.new_generation.revision)
 
+    def test_promoting_a_lookup_only_sense_adds_directions_without_resetting_progress(self):
+        from epub_vocab.reconcile import reconcile
+        from epub_vocab.response_store import snapshot_response
+
+        changed = self.completed()
+        self.assertTrue(self.report(changed).complete)
+        article = 'm-article'
+        targets = {
+            'source': [],
+            'base': {'form': 'ten', 'pos': 'OTHER', 'article': None, 'gender': None, 'variants': []},
+        }
+        block, = self.source.blocks
+        intent = {
+            'entry_type': 'sense', 'entry_id': article, 'example_id': 'g-fused',
+            'context': [{'block': block.id, 'start': 0, 'end': len(block.text)}], 'dependents': [],
+            'source_cue': 'Bestimmter Artikel in einer Verschmelzung.',
+            'base_cue': 'Určitý člen ve staženém tvaru před podstatným jménem.',
+        }
+        review = self.root / 'review.json'
+        validated = subprocess.run(
+            [sys.executable, '-B', '-m', 'epub_vocab', 'validate',
+             '-b', str(self.root / 'book.epub'), '-r', str(self.out), '-H'],
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(validated.returncode, 0, validated.stderr)
+        fingerprint = json.loads(validated.stdout)['response_fingerprint']
+        with snapshot_response(self.out) as baseline:
+            self.assertEqual(fingerprint, baseline.fingerprint)
+        review.write_text(json.dumps({'response_fingerprint': fingerprint,
+                                      'senses': [{'id': article, 'targets': targets}], 'intents': [intent]}))
+        response = self.root / 'promoted.zip'
+        result = subprocess.run(
+            [sys.executable, '-B', '-m', 'epub_vocab', 'promote-practice',
+             '-b', str(self.root / 'book.epub'), '-r', str(self.out),
+             '-m', str(review), '-o', str(response)], capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertEqual(json.loads(result.stdout)['practice_directions_added'], 2)
+        with snapshot_response(response) as snapshot:
+            senses = [row for _, row in snapshot.rows('senses')]
+            cards = [row for _, row in snapshot.rows('practice')]
+        self.assertEqual(cards[:len(changed['practice'])], changed['practice'])
+        changed.update(senses=senses, practice=cards)
+        self.setup_study(changed)
+
+        original = self.progress.read_bytes()
+        report = self.preview()
+        self.assertFalse(report.problems)
+        self.assertFalse(report.requires_reset_acceptance)
+        self.assertEqual(report.old.namespace, report.new.namespace)
+        self.assertEqual(report.added_entries, ())
+        self.assertEqual(report.removed_entries, ())
+        self.assertEqual({(change.kind, change.entry_id, change.direction)
+                          for change in report.learning_changes},
+                         {('sense', article, FORWARD), ('sense', article, REVERSE)})
+        self.assertTrue(all(change.old_fingerprint is None and change.new_fingerprint is not None
+                            for change in report.learning_changes))
+        reconcile(report, self.output, accept_resets=False)
+        self.assertEqual(self.progress.read_bytes(), original)
+        with ProgressStore.open(self.output, self.new_generation, self.new_entries,
+                                self.new_fingerprints) as store:
+            self.assertEqual(store.position(), self.position)
+            self.assertEqual(store.selection(*NOUN).state, 'known')
+            self.assertEqual(store.selection('sense', article).state, 'unreviewed')
+            for key, attempt in self.attempts.items():
+                self.assertEqual(store.practice.attempt(attempt.id), attempt)
+                self.assertEqual(store.practice.schedule(*key).result_revision, 1)
+
     def test_reset_requires_acceptance_and_preserves_known_and_immutable_history(self):
         from epub_vocab.reconcile import reconcile
 

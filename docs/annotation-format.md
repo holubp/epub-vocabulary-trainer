@@ -24,6 +24,71 @@ the returned ZIP or its editable directory and uses fresh EPUB extraction.
 File and source validation are deterministic. Review contextual meanings,
 phrase membership, language-specific grammar and practice ambiguity separately.
 
+## Enable practice for a reviewed grammatical sense
+
+Use `promote-practice` to add exercises to an existing response ZIP or
+response directory. Review the complete set of occurrences linked to each
+proposed sense, then choose a real example and distinguish its meaning from
+existing cards in both directions. This is especially important when a word
+has separate determiner and pronoun uses with the same translation.
+Prepositions and both coordinating and subordinating conjunctions use the
+same review format. Retain the construction that distinguishes the selected
+use when choosing the source example and cues.
+
+```sh
+python -m epub_vocab promote-practice -b book.epub -r response.zip \
+  -m reviewed-practice.json -o expanded-response.zip -v
+```
+
+Copy `response_fingerprint` from the JSON printed by
+`validate -b book.epub -r response.zip -H`. The review document also has a
+`senses` array and an `intents` array. Supply one
+entry of each kind per promotion. Use IDs and canonical text offsets from
+the original response. The example below uses illustrative IDs and offsets.
+
+```json
+{
+  "response_fingerprint": "64 hexadecimal characters from validate",
+  "senses": [{
+    "id": "determiner-sense",
+    "targets": {
+      "source": [],
+      "base": {
+        "form": "canonical translation",
+        "pos": "OTHER",
+        "article": null,
+        "gender": null,
+        "variants": []
+      }
+    }
+  }],
+  "intents": [{
+    "entry_type": "sense",
+    "entry_id": "determiner-sense",
+    "example_id": "example-group",
+    "context": [{"block": "source-block", "start": 0, "end": 12}],
+    "dependents": [],
+    "source_cue": "Reviewed cue in the source language.",
+    "base_cue": "Reviewed cue in the base language."
+  }]
+}
+```
+
+An optional `relinks` array takes objects with the component `id` and the
+destination `sense`. Use it to move reviewed occurrences of a promoted
+sense to an existing sense of the same lemma and language.
+An object can also supply replacement `features` or `note` for that
+occurrence. The selected sense must have the `grammatical` exclusion reason.
+
+The command uses the reviewed base target as the translation, compiles both
+directions, preserves existing card records, and checks the complete response
+before publishing a new ZIP. Inspect the new cards in both directions.
+Run `validate` and `ingest` with the original EPUB and a new index path.
+Preview progress reconciliation before writing a separate copy. A pure
+same-ID promotion should show two new directional fingerprints per sense
+and zero learning resets. Check any locally confirmed practice corrections
+that depend on the previous index revision.
+
 ## Correct an installed index
 
 Edit the retained UTF-8 draft and assemble it with the original task package.
