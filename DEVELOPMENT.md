@@ -43,9 +43,24 @@ platform scenarios beyond those tests.
   to the selected chapter. The browser sorts by the displayed prompt language.
   The browser groups adjacent punctuation around word buttons for wrapping,
   keeping surface IDs and reading offsets on the original buttons.
+- `reader_cards.py` builds personal exercises for grammatical senses from
+  a confirmed passage and target. The two local directions use a reserved
+  fingerprint in progress. Each actual answer has its own schedule fingerprint.
+  Opening an older study and reconciling progress checks personal directions
+  separately from the immutable index contract.
 - `progress.py`, `practice_state.py`, and `reconcile.py` own mutable progress
   and compatibility checks. Keep imported index generations immutable.
   Reconciliation writes a verified copy after explicit acceptance of resets.
+- `corrections.py` and `correction_view.py` bind local edits to one occurrence.
+  The `contextual_correction` table in progress retains the recorded passage,
+  original entry identity, replacement and status for review even if a later
+  index changes the anchor. Review inactive records in a copy of the progress
+  database. The corrected vocabulary filter intersects saved selections with
+  active replacements in the requested scope and verifies the original
+  occurrence token against the pinned index before displaying the edit.
+  Practice confirmation is checked against a pinned index revision.
+  Schedule keys distinguish learning targets so each direction retains its
+  own history and returns to the original schedule when an edit is undone.
 
 An extraction API example:
 

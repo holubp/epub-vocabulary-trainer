@@ -13,6 +13,7 @@ from .output import output_path, protect_private_output
 from .practice_state import initialize_practice_schema
 from .prepared_source import json_bytes
 from .response_store import decode_json
+from .reader_cards import PERSONAL, personal_contract
 from .progress import ProgressError, _STATES, _verify
 
 
@@ -237,11 +238,8 @@ def _review(inputs, mapping):
     old_entries, old_fingerprints = old_index.study_contract()
     new_entries, new_fingerprints = new_index.study_contract()
     _verify(database, old, old_entries, old_fingerprints, update_revision=False)
-    learning = tuple(
-        LearningChange(*key, old_fingerprints.get(key), new_fingerprints.get(key))
-        for key in sorted(old_fingerprints.keys() | new_fingerprints.keys())
-        if old_fingerprints.get(key) != new_fingerprints.get(key)
-    )
+    old_fingerprints.update(personal_contract(database, old.namespace, old_entries, old_fingerprints))
+    local_new = personal_contract(database, new.namespace, new_entries, new_fingerprints)
     removed = tuple(sorted(old_entries - new_entries))
     added = tuple(sorted(new_entries - old_entries))
     problems = []
@@ -268,6 +266,12 @@ def _review(inputs, mapping):
     elif old.lineage != new.lineage or removed or added:
         problems.append('Entry or lineage changes require an explicit mapping')
     mapped_old = {key for change in changes for key in change.old}
+    new_fingerprints.update({key: value for key, value in local_new.items() if key[:2] not in mapped_old})
+    learning = tuple(
+        LearningChange(*key, old_fingerprints.get(key), new_fingerprints.get(key))
+        for key in sorted(old_fingerprints.keys() | new_fingerprints.keys())
+        if old_fingerprints.get(key) != new_fingerprints.get(key)
+    )
     affected = {change.key for change in learning if change.old_fingerprint is not None}
     affected.update(key for key in old_fingerprints if key[:2] in mapped_old)
     return CompatibilityReport(
@@ -308,6 +312,9 @@ def _archive_selections(database, report):
             SELECT ?,operation,kind,id,state,revision,created_at FROM selection_event
             WHERE kind=? AND id=?
         ''', (archive_id, *key))
+        if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reader_card_operation'").fetchone():
+            database.execute('''DELETE FROM reader_card_operation WHERE operation IN (
+                SELECT operation FROM selection_event WHERE kind=? AND id=?)''', key)
         database.execute('DELETE FROM selection_event WHERE kind=? AND id=?', key)
         database.execute('DELETE FROM selection WHERE kind=? AND id=?', key)
     return revisions
@@ -319,6 +326,11 @@ def _apply(database, report):
                          report.reset_directions)
     database.executemany('DELETE FROM fingerprint WHERE kind=? AND id=? AND direction=?',
                          (change.key for change in report.learning_changes))
+    if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reader_card'").fetchone():
+        database.executemany('DELETE FROM reader_card WHERE namespace=? AND id=?', (
+            (report.old.namespace, change.entry_id) for change in report.learning_changes
+            if change.kind == 'sense' and change.old_fingerprint == PERSONAL
+        ))
     database.executemany('DELETE FROM entry WHERE kind=? AND id=?', report.removed_entries)
     database.executemany('INSERT INTO entry VALUES (?,?)', report.added_entries)
     database.executemany('INSERT INTO fingerprint VALUES (?,?,?,?)', (

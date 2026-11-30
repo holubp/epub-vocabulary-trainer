@@ -33,7 +33,7 @@ def visible_card(bundle: dict, source_blocks: dict, surfaces: dict,
         raise ValueError('Unknown practice direction.')
     answer = bundle['answer']
     context_refs = bundle['context']
-    masked_ids = set(bundle['mask']) if direction == 'base_to_source' else set()
+    masked_ids = set(bundle['mask'])
     context_ranges = {}
     rendered = []
     prior_block, prior_end = None, None

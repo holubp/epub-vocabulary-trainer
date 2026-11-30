@@ -6,9 +6,12 @@ from pathlib import Path
 import sqlite3
 from threading import RLock
 
+from .corrections import CorrectionStore
 from .diagnostics import phase
 from .locking import index_lease
 from .output import output_path
+from .reader_cards import PERSONAL, personal_contract
+from .practice_records import DIRECTIONS
 from .practice_state import PracticeState, initialize_practice_schema
 
 
@@ -119,13 +122,15 @@ def _verify(database, generation, entries, fingerprints, *, update_revision=True
     actual = {(kind, entry, direction): value for kind, entry, direction, value in database.execute(
         'SELECT kind,id,direction,fingerprint FROM fingerprint'
     )}
+    local = personal_contract(database, binding.get('namespace'), entries, fingerprints)
+    fingerprints = fingerprints | local
     if actual != fingerprints:
         changed_count = sum(actual.get(key) != fingerprints.get(key)
                             for key in actual.keys() | fingerprints.keys())
         differences.append(f'Progress learning fingerprints differ ({changed_count} entry directions)')
     if differences:
         raise ProgressMismatch(binding.get('namespace'), binding.get('revision'),
-                               stored_entries, actual, differences)
+                               stored_entries, {k: v for k, v in actual.items() if v != PERSONAL}, differences)
     if update_revision and binding.get('revision') != generation.revision:
         with database:
             database.execute("UPDATE binding SET value=? WHERE name='revision'", (generation.revision,))
@@ -138,7 +143,17 @@ class ProgressStore:
         self._database = database
         self._entries = entries
         self._lock = RLock()
+        self.study_lock = RLock()
         self.practice = PracticeState(database, self._lock)
+        self.corrections = CorrectionStore(database, self._lock)
+        database.execute("""CREATE TABLE IF NOT EXISTS reader_card (
+            namespace TEXT NOT NULL, id TEXT NOT NULL, occurrence TEXT NOT NULL, token TEXT NOT NULL,
+            answer TEXT NOT NULL, edit_revision INTEGER NOT NULL, PRIMARY KEY(namespace,id)
+        ) WITHOUT ROWID""")
+
+        database.execute("""CREATE TABLE IF NOT EXISTS reader_card_operation (
+            operation TEXT PRIMARY KEY, digest TEXT NOT NULL
+        ) WITHOUT ROWID""")
 
     @classmethod
     @contextmanager
@@ -162,6 +177,19 @@ class ProgressStore:
                     yield state
             except sqlite3.Error as error:
                 raise ProgressError(f'Cannot use progress database: {error}') from error
+
+    def reader_card(self, namespace, identity):
+        with self._lock:
+            return self._database.execute(
+                'SELECT occurrence,token,answer,edit_revision FROM reader_card WHERE namespace=? AND id=?',
+                (namespace, identity)).fetchone()
+
+    def reader_cards(self, namespace):
+        with self._lock:
+            return {identity: (occurrence, token, answer, revision)
+                    for identity, occurrence, token, answer, revision in self._database.execute(
+                        'SELECT id,occurrence,token,answer,edit_revision FROM reader_card WHERE namespace=?',
+                        (namespace,))}
 
     def position(self):
         with self._lock:
@@ -204,21 +232,37 @@ class ProgressStore:
                         'SELECT kind,id,state,revision FROM selection'
                     )}
 
-    def set_selection(self, kind: str, entry: str, state: str, operation: str) -> Selection:
+    def replay_selection(self, kind, entry, state, operation, digest):
+        with self._lock:
+            prior = self._database.execute('''SELECT e.kind,e.id,e.state,e.revision,p.digest
+                FROM selection_event AS e LEFT JOIN reader_card_operation AS p USING(operation)
+                WHERE operation=?''', (operation,)).fetchone()
+            if prior is None:
+                return None
+            if prior[:3] != (kind, entry, state) or prior[4] != digest:
+                raise ProgressError('Selection operation identifier was used for a different request')
+            return Selection(*prior[:4])
+
+    def set_selection(self, kind: str, entry: str, state: str, operation: str, *, card=None, digest=None) -> Selection:
         if state not in _STATES:
             raise ProgressError('Invalid selection state')
         if not isinstance(operation, str) or not 1 <= len(operation) <= 128:
             raise ProgressError('Invalid selection operation identifier')
         with self._lock, self._database:
-            prior = self._database.execute(
-                'SELECT kind,id,state,revision FROM selection_event WHERE operation=?', (operation,)
-            ).fetchone()
-            if prior:
-                if prior[:3] != (kind, entry, state):
-                    raise ProgressError('Selection operation identifier was used for a different request')
-                return Selection(*prior)
+            prior = self.replay_selection(kind, entry, state, operation, digest)
+            if prior is not None:
+                return prior
             current = self.selection(kind, entry)
-            revision = current.revision + int(current.state != state)
+            if card is not None:
+                namespace, choice = card
+                self._database.execute('INSERT INTO reader_card_operation VALUES (?,?)', (operation, digest))
+                self._database.execute('''INSERT INTO reader_card VALUES (?,?,?,?,?,?)
+                    ON CONFLICT(namespace,id) DO UPDATE SET occurrence=excluded.occurrence,
+                    token=excluded.token,answer=excluded.answer,edit_revision=excluded.edit_revision''',
+                    (namespace, entry, *choice))
+                self._database.executemany('INSERT OR IGNORE INTO fingerprint VALUES (?,?,?,?)',
+                                           ((kind, entry, direction, PERSONAL) for direction in DIRECTIONS))
+            revision = current.revision + int(current.state != state or card is not None)
             self._database.execute('''
                 INSERT INTO selection VALUES (?,?,?,?)
                 ON CONFLICT(kind,id) DO UPDATE SET state=excluded.state, revision=excluded.revision

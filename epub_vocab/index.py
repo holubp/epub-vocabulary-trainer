@@ -606,9 +606,68 @@ class IndexReader:
                                    'grammar': self._record('grammar', lexeme['grammar'])})
             elif stream == 'phrase-uses':
                 members = [row['id'] for row in self._targets(stream, key, 'surface')]
-                phrases.extend({**row, 'surfaces': members}
+                phrases.extend({**row, 'surfaces': members, 'occurrence_id': key}
                                for row in self._targets(stream, key, 'phrase'))
         return {'components': components, 'phrases': phrases}
+
+    def occurrence(self, kind, entry_id, occurrence_id):
+        """Resolve one exact sense component or phrase use from its entry."""
+        stream, field = {'sense': ('components', 'sense'), 'phrase': ('phrase-uses', 'phrase')}[kind]
+        record = self._record(stream, occurrence_id)
+        if record[field] != entry_id:
+            raise KeyError(occurrence_id)
+        if kind == 'phrase':
+            return record['surfaces'], occurrence_id
+        owners = [key for target_stream, key in self._sources(stream, occurrence_id, 'component')
+                  if target_stream == 'groups']
+        if len(owners) != 1:
+            raise IndexError('Occurrence has no unique analysis group')
+        return list(record['surface_roles']), owners[0]
+
+    def occurrence_ids(self, kind, entry_id, chapter, occurrence, offset, limit):
+        """Page through distinct occurrences in one vocabulary scope."""
+        stream, entry_stream, role = {
+            'sense': ('components', 'senses', 'sense'),
+            'phrase': ('phrase-uses', 'phrases', 'phrase'),
+        }[kind]
+        return [key for key, in self._connection.execute("""
+            SELECT definition.key FROM edge AS definition
+            JOIN record ON record.stream=definition.stream AND record.key=definition.key
+            WHERE definition.stream=? AND definition.target_stream=? AND definition.target=? AND definition.role=?
+              AND (? IS NULL OR definition.key=?)
+              AND (? IS NULL OR EXISTS (
+                  SELECT 1 FROM edge AS member JOIN location
+                    ON location.stream=member.target_stream AND location.surface=member.target
+                  WHERE member.stream=definition.stream AND member.key=definition.key
+                    AND member.role='surface' AND location.chapter=?
+              ))
+            ORDER BY record.line, definition.key LIMIT ? OFFSET ?
+        """, (stream, entry_stream, entry_id, role, occurrence, occurrence, chapter, chapter,
+              limit, offset))]
+
+    def example_occurrences(self, bundle):
+        """Return the exact occurrence IDs tied to a practice witness."""
+        example = bundle['example_id']
+        if bundle['entry_type'] == 'phrase':
+            return [example]
+        group = self._record('groups', example)
+        return [row['id'] for key in group['components']
+                if (row := self._record('components', key))['sense'] == bundle['entry_id']]
+
+    def practice_with_prompt(self, direction, prompt):
+        """Read canonical practice records sharing a visible prompt term."""
+        rows = self._connection.execute("""
+            SELECT payload FROM record WHERE stream='practice'
+            AND json_extract(payload, '$.direction')=?
+            AND json_extract(payload, '$.prompt.text')=?
+        """, (direction, prompt))
+        return [json.loads(payload) for payload, in rows]
+
+    def surface_in_chapter(self, surface, chapter):
+        """Include both directly owned text and notes shared with this chapter."""
+        return self._connection.execute(
+            'SELECT 1 FROM location WHERE chapter=? AND surface=?', (chapter, surface)
+        ).fetchone() is not None
 
     def selected_vocabulary(self, chapter_id, entries):
         """Read only saved entries with an occurrence in the requested scope."""

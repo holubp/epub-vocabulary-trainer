@@ -27,6 +27,9 @@ for native browser and platform checks.
 - Inspect the entire task delta before declaring completion. Report what was
   verified and any remaining blockers; distinguish local checks from deployment
   and device or browser validation.
+- When listing corrected vocabulary, verify the replacement against its
+  current occurrence in the requested scope. Keep the results limited to
+  entries saved for practice.
 - Keep index verification records separate from book files and progress.
   Invalidate prior records when validation rules change, and exercise both
   serving entry points when changing verification behavior.

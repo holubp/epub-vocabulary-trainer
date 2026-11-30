@@ -120,6 +120,29 @@ class GenericAnnotationTests(unittest.TestCase):
         review = self.root / 'review.json'
         output = self.root / 'expanded.zip'
         book = self.root / 'example.epub'
+        # Exercise the same unpromoted index a reader with an older book opens.
+        from epub_vocab.index import ingest
+        from epub_vocab.server import open_study
+        index = self.root / 'lookup.sqlite3'
+        ingest(book, self.out, index)
+        with open_study(book, index, self.root / 'progress.sqlite3') as (_, view, state, manager):
+            for i, (word, (_, translation, _)) in enumerate(examples.items()):
+                row, = view.lookup(f's{i * 4}')['analyses']
+                self.assertTrue(row['choose_answer'])
+                selection = {'kind': 'sense', 'id': row['id'], 'state': 'to_practise',
+                             'operation': f'save-{i}', 'occurrence': row['occurrence_id'],
+                             'offer': row['practice_offer'], 'revision': 0, 'answer': translation}
+                with self.assertRaisesRegex(ValueError, 'word or expression'):
+                    view.update_selection({**selection, 'answer': '???'})
+                view.update_selection(selection)
+                for direction, answer in [('source_to_base', translation), ('base_to_source', word)]:
+                    session = manager.start({'chapter': None, 'direction': direction,
+                                             'pool': 'saved', 'mode': 'random'})
+                    card = manager.next({**session, 'extra': False})['card']
+                    self.assertEqual(manager.submit({'attempt_id': card['attempt_id'],
+                        'operation_id': f'{direction}-{i}', 'answer': answer, 'gender': None,
+                        'outcome': 'answer'})['status'], 'correct')
+                state.set_selection('sense', row['id'], 'known', f'known-{i}')
         plan = {'response_fingerprint': '0' * 64, 'senses': senses, 'intents': intents}
         review.write_bytes(json_bytes(plan))
         with self.assertRaisesRegex(ValueError, 'different response revision'):

@@ -324,3 +324,28 @@ button.translation { text-align: start; }
 #practice-context p { color: var(--muted); }
 .practice-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .7rem; }
 #practice-setup button { margin-top: .8rem; }
+
+#correction {
+  width: min(38rem, calc(100% - 2rem));
+  max-height: 85dvh;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  padding: 1.1rem;
+  background: var(--panel);
+  color: var(--ink);
+}
+#correction::backdrop { background: #28262070; }
+#correction label { display: block; color: var(--muted); margin-block: .55rem .2rem; }
+#correction :is(button, input, select), .definition > button, #vocabulary-list li > button:not(.vocabulary-term) {
+  min-height: 2.75rem;
+  padding: .35rem .65rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  color: var(--ink);
+  font: inherit;
+}
+#correction :is(input:not([type="checkbox"]), select) { width: 100%; }
+#correction input[type="checkbox"] { min-height: auto; }
+#correction button, .definition > button, #vocabulary-list li > button { cursor: pointer; }
+#correction-context { overflow-wrap: anywhere; }

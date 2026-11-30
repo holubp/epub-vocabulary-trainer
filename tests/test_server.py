@@ -80,6 +80,52 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(self.get(address, '/api/lookup/s1')['analyses'][0]['state'], 'to_practise')
             self.assertEqual(self.get(address, '/api/lookup/s5')['phrases'][0]['state'], 'known')
 
+    def test_save_grammatical_translation_from_passage_and_practise_after_restart(self):
+        from epub_vocab.index import ingest
+
+        data = self.completed()
+        prep = next(row for row in data['senses'] if row['id'] == 'm-prep')
+        prep.update(eligibility='lookup_only', reason='grammatical', targets=None)
+        data['practice'] = [row for row in data['practice'] if row['entry_id'] != prep['id']]
+        self.assertTrue(self.report(data).complete)
+        book, index = self.root / 'book.epub', self.root / 'study.sqlite3'
+        ingest(book, self.out, index)
+        with self.running(book, index) as address:
+            entries = self.get(address, '/api/lookup/s3')['analyses']
+            entry = next(row for row in entries if row['id'] == prep['id'])
+            self.assertTrue(entry['trainable'])
+            save = {'kind': 'sense', 'id': prep['id'], 'state': 'to_practise',
+                    'operation': 'save-prep', 'occurrence': entry['occurrence_id'], 'answer': 'v', 'offer': entry['practice_offer'], 'revision': entry['revision']}
+            def rejected(request, code):
+                with self.assertRaises(HTTPError) as caught:
+                    self.put(address, '/api/selection', request)
+                with caught.exception as error:
+                    self.assertEqual(error.code, code)
+
+            rejected({**save, 'occurrence': 'a-noun'}, 400)
+            rejected({**save, 'answer': '???'}, 400)
+            saved = self.put(address, '/api/selection', save)
+            self.assertEqual(saved['state'], 'to_practise')
+            self.assertEqual(self.put(address, '/api/selection', save), saved)
+            rejected({**save, 'answer': 'jiný'}, 400)
+            rejected({**save, 'operation': 'stale-offer'}, 409)
+        with self.running(book, index) as address:
+            for direction, chapter, answer in [('source_to_base', None, 'v'),
+                                               ('base_to_source', self.source.chapters[0].id, 'in')]:
+                rows = self.get(address, '/api/vocabulary/' + (chapter or 'all'))['entries']
+                self.assertEqual([row['id'] for row in rows], [prep['id']])
+                session = self.post(address, '/api/practice/session', {
+                    'chapter': chapter, 'direction': direction, 'pool': 'saved', 'mode': 'adaptive'})
+                card = self.post(address, '/api/practice/next', {**session, 'extra': False})['card']
+                self.assertEqual(card['prompt']['text'], 'in' if chapter is None else 'v')
+                if chapter:
+                    self.assertIn('[…]', card['context'][0])
+                    self.assertNotIn(' im ', card['context'][0])
+                result = self.post(address, '/api/practice/submit', {
+                    'attempt_id': card['attempt_id'], 'operation_id': direction,
+                    'answer': answer, 'gender': None, 'outcome': 'answer'})
+                self.assertEqual(result['status'], 'correct')
+
     def test_closed_server_progress_copy_restores_state_independently(self):
         book, index, _ = self.prepare_index()
         original = self.root / 'state.sqlite3'

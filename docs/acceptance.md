@@ -57,6 +57,13 @@ and progress filesystem.
 - Open a practice card in one tab, mark its entry Known in the other tab,
   and submit the old card. Confirm cancellation. Reload practice and check
   the entry is absent.
+- Save a split verb for practice, then use **Edit** to replace its translation.
+  Both halves should show the correction. Enable **Only words I corrected**
+  in chapter and whole-book vocabulary and follow the headword to the edited
+  passage. Undo the replacement from the filtered list and verify that the
+  row disappears.
+  Flag a translation that appears in a current practice example and verify
+  that submission of the old card is cancelled.
 - With external networking disabled and the local server still running,
   navigate chapters, open a lookup, save a word, and grade a typed answer.
   Record whether the browser loaded any resources from outside loopback.

@@ -49,6 +49,10 @@ how you run Python 3.
 - Open **Chapter vocabulary** for the saved entries in the current chapter,
   or choose **Vocabulary A–Z** from the overview for the saved entries in the
   whole book. Both lists show only words and expressions marked **To practise**.
+  Select **Only words I corrected** to see saved words and expressions with
+  a replacement translation in the selected scope. Each meaning appears once.
+  Select its headword to revisit the corrected passage. Flagging a translation
+  for review or undoing its replacement leaves that passage out of the filter.
   Choose the direction to sort by the language you want to see first.
   Articles are displayed alongside headwords, so *das Bein* appears under **B**.
   Use **Hide answers** to test yourself with the first language visible.
@@ -56,6 +60,39 @@ how you run Python 3.
 - Expand **In the book** to see the original passage and highlighted
   components. Use **A−** and **A+** to adjust reading text. On a touchscreen,
   swipe horizontally across the passage to change chapters.
+
+### Save a grammatical word for practice
+
+Select the word in the passage and click or tap its translation. This also
+works when an existing index lists a preposition, conjunction, determiner,
+pronoun, particle or auxiliary as a grammar reference. If the annotation
+gives several alternatives, a multiword translation or only an explanation,
+enter the single answer you want to practise in that passage and select
+**Practise**. A flagged translation needs a correction first.
+
+Your progress database stores the chosen passage and answer. The word appears
+in **To practise** for the whole book and for chapters where that meaning
+occurs. Both practice directions use the saved example. You can use your
+existing EPUB and index.
+
+### Fix a translation
+
+In an indexed study session, select **Edit** beside a word meaning or
+expression in the lookup or vocabulary list. From the list, choose the passage
+you mean. Check the highlighted words,
+then choose **Flag as wrong**, **Save replacement**, or **Undo correction**.
+A replacement appears as soon as you save it. Other passages keep their own
+translations.
+
+If the edited passage is your practice example, the card pauses. For a
+grammatical word you added from the passage, reopen the word and select
+the corrected translation to resume. For a card supplied by the book index,
+select **Confirm a verified practice answer** in the editor, check the
+accepted form and any required article or gender, and save. Shared or
+ambiguous questions can remain paused while the corrected
+translation is available for reading. A new index revision may need you to
+confirm the answer again. Your backup of the progress database includes these
+edits and your practice history.
 
 ## Practise
 

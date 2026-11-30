@@ -62,7 +62,7 @@ _SCHEMA = (
         result_revision INTEGER NOT NULL CHECK (result_revision > 0),
         last_result TEXT NOT NULL CHECK (last_result IN ('correct', 'incorrect')),
         interval_seconds INTEGER NOT NULL CHECK (interval_seconds > 0),
-        PRIMARY KEY (kind, entry_id, direction),
+        PRIMARY KEY (kind, entry_id, direction, learning_fingerprint),
         FOREIGN KEY (kind, entry_id, direction) REFERENCES fingerprint(kind, id, direction)
     ) WITHOUT ROWID
     """,
@@ -72,13 +72,14 @@ _SCHEMA = (
         direction TEXT NOT NULL,
         kind TEXT NOT NULL,
         entry_id TEXT NOT NULL,
+        learning_fingerprint TEXT NOT NULL,
         due_at TEXT NOT NULL,
         eligible TEXT NOT NULL,
         completed TEXT NOT NULL,
         result_revision INTEGER NOT NULL CHECK (result_revision > 0),
         PRIMARY KEY (session_id, direction),
-        FOREIGN KEY (kind, entry_id, direction)
-            REFERENCES practice_schedule(kind, entry_id, direction) ON DELETE CASCADE
+        FOREIGN KEY (kind, entry_id, direction, learning_fingerprint)
+            REFERENCES practice_schedule(kind, entry_id, direction, learning_fingerprint) ON DELETE CASCADE
     ) WITHOUT ROWID
     """,
 )
@@ -131,6 +132,27 @@ def initialize_practice_schema(database: sqlite3.Connection) -> None:
         database.execute('BEGIN IMMEDIATE')
         for statement in _SCHEMA:
             database.execute(statement)
+        columns = {column[1] for column in database.execute('PRAGMA table_info(practice_retry)')}
+        if 'learning_fingerprint' not in columns:
+            _migrate_schedules(database)
+
+
+def _migrate_schedules(database):
+    # The existing stored fingerprint is the primary key for its learning target.
+    database.execute('ALTER TABLE practice_retry RENAME TO legacy_practice_retry')
+    database.execute('ALTER TABLE practice_schedule RENAME TO legacy_practice_schedule')
+    for statement in _SCHEMA[-2:]:
+        database.execute(statement)
+    database.execute('INSERT INTO practice_schedule SELECT * FROM legacy_practice_schedule')
+    database.execute('''
+        INSERT INTO practice_retry
+        SELECT r.session_id,r.direction,r.kind,r.entry_id,s.learning_fingerprint,r.due_at,
+               r.eligible,r.completed,r.result_revision
+        FROM legacy_practice_retry AS r JOIN legacy_practice_schedule AS s
+             ON s.kind=r.kind AND s.entry_id=r.entry_id AND s.direction=r.direction
+    ''')
+    database.execute('DROP TABLE legacy_practice_retry')
+    database.execute('DROP TABLE legacy_practice_schedule')
 
 
 def _utc(value: datetime) -> datetime:
@@ -182,16 +204,16 @@ class PracticeState:
     def _schedule(self, key, fingerprint):
         row = self._database.execute('''
             SELECT learning_fingerprint,streak,due_at,result_revision,last_result,interval_seconds
-            FROM practice_schedule WHERE kind=? AND entry_id=? AND direction=?
-        ''', key).fetchone()
+            FROM practice_schedule WHERE kind=? AND entry_id=? AND direction=? AND learning_fingerprint=?
+        ''', (*key, fingerprint)).fetchone()
         return _decode_schedule(row, fingerprint) if row is not None else ScheduleState()
 
-    def schedule(self, kind: str, entry_id: str, direction: str) -> ScheduleState:
+    def schedule(self, kind: str, entry_id: str, direction: str, *, fingerprint=None) -> ScheduleState:
         """Return live recall state for one direction or the default for an unscheduled entry."""
         key = kind, entry_id, direction
         with self._lock:
             entry = self._current_entry(key)
-            return self._schedule(key, entry[0]) if entry else ScheduleState()
+            return self._schedule(key, fingerprint or entry[0]) if entry else ScheduleState()
 
     def schedule_snapshot(self, direction: str) -> dict[tuple[str, str], ScheduleState]:
         """Read the existing schedules for one direction in a single query."""
@@ -201,7 +223,7 @@ class PracticeState:
                        s.due_at,s.result_revision,s.last_result,s.interval_seconds
                 FROM practice_schedule AS s JOIN fingerprint AS f
                     ON f.kind=s.kind AND f.id=s.entry_id AND f.direction=s.direction
-                WHERE s.direction=?
+                WHERE s.direction=? AND s.learning_fingerprint=f.fingerprint
             ''', (direction,))
             return {(kind, entry): _decode_schedule(row, fingerprint)
                     for kind, entry, fingerprint, *row in rows}
@@ -222,7 +244,8 @@ class PracticeState:
         with self._lock, self._database:
             self._database.execute('BEGIN IMMEDIATE')
             current = self._current_entry(key)
-            if current is None or current[0] != fingerprint or not _eligible(current[1], pool):
+            if (current is None or current[0] != bundle.get('baseline_fingerprint', fingerprint)
+                    or not _eligible(current[1], pool)):
                 return None
             attempt = Attempt(
                 uuid4().hex, self._namespace(), *key, fingerprint, prompt_revision,
@@ -267,14 +290,24 @@ class PracticeState:
                            frozenset(json.loads(eligible)), frozenset(json.loads(completed)),
                            session_id, direction, revision)
 
+    def _retry_fingerprint(self, session_id, direction):
+        found = self._database.execute('''
+            SELECT learning_fingerprint FROM practice_retry WHERE session_id=? AND direction=?
+        ''', (session_id, direction)).fetchone()
+        return found[0] if found else None
+
     def retry_authorized(self, session_id: str, kind: str, entry_id: str, direction: str,
-                         now: datetime) -> bool:
+                         now: datetime, *, fingerprint=None) -> bool:
         """Check the ticket is for this exact entry, session, direction and live result."""
         with self._lock:
             ticket = self.retry_ticket(session_id, direction)
+            entry = self._current_entry((kind, entry_id, direction))
+            current = fingerprint or (entry[0] if entry else None)
             return (
                 ticket is not None and ticket.entry_id == _entry_token(kind, entry_id)
-                and ticket.result_revision == self.schedule(kind, entry_id, direction).result_revision
+                and current == self._retry_fingerprint(session_id, direction)
+                and ticket.result_revision == self.schedule(kind, entry_id, direction,
+                                                            fingerprint=current).result_revision
                 and ticket.authorized(now)
             )
 
@@ -294,7 +327,9 @@ class PracticeState:
                       if (kind, entry_id) in scope and _eligible(state, attempt.pool))
         elif ticket is not None:
             kind, entry_id = ticket.entry_id.split('/', 1)
-            if ticket.result_revision != self.schedule(kind, entry_id, attempt.direction).result_revision:
+            fingerprint = self._retry_fingerprint(attempt.session_id, attempt.direction)
+            if ticket.result_revision != self.schedule(kind, entry_id, attempt.direction,
+                                                       fingerprint=fingerprint).result_revision:
                 ticket = None
         updated = record_accepted_for_retry(
             ticket, target, incorrect=not was_correct, now=now, eligible_other_ids=others,
@@ -305,15 +340,18 @@ class PracticeState:
                                    (attempt.session_id, attempt.direction))
             return
         kind, entry_id = updated.entry_id.split('/', 1)
+        fingerprint = (attempt.learning_fingerprint if not was_correct else
+                       self._retry_fingerprint(attempt.session_id, attempt.direction))
         self._database.execute('''
             INSERT INTO practice_retry (
-                session_id,direction,kind,entry_id,due_at,eligible,completed,result_revision
-            ) VALUES (?,?,?,?,?,?,?,?)
+                session_id,direction,kind,entry_id,learning_fingerprint,due_at,eligible,completed,result_revision
+            ) VALUES (?,?,?,?,?,?,?,?,?)
             ON CONFLICT(session_id,direction) DO UPDATE SET
-                kind=excluded.kind, entry_id=excluded.entry_id, due_at=excluded.due_at,
-                eligible=excluded.eligible, completed=excluded.completed, result_revision=excluded.result_revision
+                kind=excluded.kind, entry_id=excluded.entry_id, learning_fingerprint=excluded.learning_fingerprint,
+                due_at=excluded.due_at, eligible=excluded.eligible, completed=excluded.completed,
+                result_revision=excluded.result_revision
         ''', (
-            attempt.session_id, attempt.direction, kind, entry_id, updated.due_at.isoformat(),
+            attempt.session_id, attempt.direction, kind, entry_id, fingerprint, updated.due_at.isoformat(),
             json.dumps(sorted(updated.eligible_other_ids)), json.dumps(sorted(updated.completed_other_ids)),
             updated.result_revision,
         ))
@@ -329,7 +367,8 @@ class PracticeState:
         )
         may_advance = (
             schedule.result_revision == 0 or schedule.due_at <= now
-            or self.retry_authorized(attempt.session_id, *attempt.key, now)
+            or self.retry_authorized(attempt.session_id, *attempt.key, now,
+                                     fingerprint=attempt.learning_fingerprint)
         )
         result = apply_result(schedule, AcceptedResult(correct, may_advance), now)
         self._database.execute('''
@@ -337,7 +376,7 @@ class PracticeState:
                 kind,entry_id,direction,learning_fingerprint,streak,due_at,
                 result_revision,last_result,interval_seconds
             ) VALUES (?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(kind,entry_id,direction) DO UPDATE SET
+            ON CONFLICT(kind,entry_id,direction,learning_fingerprint) DO UPDATE SET
                 streak=excluded.streak, due_at=excluded.due_at, result_revision=excluded.result_revision,
                 last_result=excluded.last_result, interval_seconds=excluded.interval_seconds
         ''', (
@@ -356,20 +395,21 @@ class PracticeState:
         current = self._current_entry(attempt.key)
         if (
             attempt.namespace != self._namespace() or current is None
-            or current[0] != attempt.learning_fingerprint or current[2] != attempt.selection_revision
+            or current[2] != attempt.selection_revision
             or not _eligible(current[1], attempt.pool)
             or self._database.execute('SELECT 1 FROM practice_event WHERE attempt_id=?',
                                       (attempt.id,)).fetchone()
         ):
             return Feedback('cancelled')
-        schedule = self._schedule(attempt.key, current[0])
-        if schedule.result_revision != attempt.result_revision:
-            return Feedback('cancelled')
         try:
             bundle = get_bundle(*attempt.key)
         except KeyError:
             return Feedback('cancelled')
-        if _snapshot(bundle) != (*attempt.key, attempt.learning_fingerprint, attempt.prompt_revision):
+        if (current[0] != bundle.get('baseline_fingerprint', bundle['learning_fingerprint'])
+                or _snapshot(bundle) != (*attempt.key, attempt.learning_fingerprint, attempt.prompt_revision)):
+            return Feedback('cancelled')
+        schedule = self._schedule(attempt.key, attempt.learning_fingerprint)
+        if schedule.result_revision != attempt.result_revision:
             return Feedback('cancelled')
         return self._accept(attempt, schedule, bundle, answer, gender, outcome, now, eligible_entries)
 

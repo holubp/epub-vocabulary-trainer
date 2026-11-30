@@ -10,7 +10,7 @@ const chapters = [
 ];
 
 function reader(lookup = null, {
-  state = null, scope = 'book-1', pathname = '/', search = '', blocks = [], blockTop = 340, vocabulary = [], wholeVocabulary = [], study = false,
+  state = null, scope = 'book-1', pathname = '/', search = '', blocks = [], blockTop = 340, vocabulary = [], wholeVocabulary = [], correctedVocabulary = [], wholeCorrectedVocabulary = [], study = false, correctionFetch = null,
 } = {}) {
   const elements = new Map();
   const scroll = [];
@@ -65,6 +65,7 @@ function reader(lookup = null, {
   async function fetch(path, options) {
     paths.push(path);
     if (pathname !== '/' && path.startsWith(pathname)) path = '/' + path.slice(pathname.length);
+    if (correctionFetch && path.startsWith('/api/correction')) return correctionFetch(path, options);
     if (path === '/api/position' && options?.method === 'PUT') {
       positionWrites.push(JSON.parse(options.body));
     }
@@ -76,6 +77,8 @@ function reader(lookup = null, {
     const data = path === '/api/book' ? { chapters, position_scope: scope, study_enabled: study }
             : path === '/api/position' ? null
       : path.startsWith('/api/lookup/') ? lookup
+      : path === '/api/vocabulary/all?corrected=1' ? {entries: wholeCorrectedVocabulary}
+      : path.startsWith('/api/vocabulary/') && path.endsWith('?corrected=1') ? {entries: correctedVocabulary}
       : path === '/api/vocabulary/all' ? { entries: wholeVocabulary }
       : path.startsWith('/api/vocabulary/') ? { entries: vocabulary } : { blocks };
     return { ok: true, json: async () => data };
@@ -387,6 +390,31 @@ test('clicking a trainable translation saves precisely its sense', async () => {
   }]);
 });
 
+test('saving a grammatical meaning uses the selected occurrence and confirmed answer', async () => {
+  for (const [translation, chooseAnswer] of [['beside', false], [null, true]]) {
+    const current = reader({
+      form: 'neben', phrases: [], context: { segments: [] },
+      analyses: [{ id: 'prep', kind: 'sense', lemma: 'neben', translation, trainable: true,
+        occurrence_id: 'here', practice_offer: 'offer', choose_answer: chooseAnswer,
+        revision: 0, state: 'unreviewed', surfaces: ['s1'] }],
+    }, { study: true });
+    await nextTick();
+    await current.app.showLookup({ dataset: { surface: 's1' }, classList: { add() {} } });
+    const [, definition] = current.elements.get('#lookup-content').children;
+    const controls = definition.children.find(node => node.className === 'selection-controls');
+    const button = chooseAnswer ? controls.children.find(node => node.textContent === 'Practise')
+      : definition.children.find(node => node.textContent === translation);
+    if (chooseAnswer) {
+      await button.listeners.get('click')();
+      assert.equal(current.selectionRequests.length, 0);
+      controls.children.find(node => node.tag === 'input').value = 'next to';
+    }
+    await button.listeners.get('click')();
+    assert.deepEqual(current.selectionRequests, [{kind: 'sense', id: 'prep', state: 'to_practise',
+      operation: 'test-operation', occurrence: 'here', answer: translation || 'next to', offer: 'offer', revision: 0}]);
+  }
+});
+
 test('viewport width changes keep the saved source location in view', async () => {
   const blocks = [{ id: 'b1', kind: 'p', ancestors: [], segments: [] }];
   const state = { reading: { scope: 'book-1', chapter: 'c00001', block: 'b1', fraction: 0.25 } };
@@ -434,4 +462,103 @@ test('whole-book vocabulary from the overview sorts headwords and keeps the book
   assert.deepEqual(list.children.map(row => row.children[0].textContent), ['les', 'noha']);
   await current.elements.get('#next').listeners.get('click')();
   assert.equal(current.window.location.search, '?chapter=c00002');
+});
+
+test('corrected-only vocabulary keeps its filter across scopes and searches the displayed direction', async () => {
+  const original = {kind: 'sense', lemma: 'lesen', translation: 'read', state: 'to_practise'};
+  const edited = {...original, lemma: 'gehen', translation: 'walk', occurrence_id: 'use-2',
+    correction: {status: 'corrected'}, location: {chapter: 'c00002', surface: 's2'}};
+  const current = reader(null, {study: true, vocabulary: [original], wholeVocabulary: [original, edited],
+    correctedVocabulary: [], wholeCorrectedVocabulary: [edited]});
+  await nextTick();
+  await current.elements.get('#chapter-vocabulary').listeners.get('click')();
+  const toggle = current.document.querySelector('#vocabulary-corrected');
+  const list = current.elements.get('#vocabulary-list');
+  assert.equal(list.children.length, 1);
+  toggle.checked = true;
+  await toggle.listeners.get('change')?.();
+  assert.equal(list.children.length, 0);
+  assert.match(current.elements.get('#vocabulary-status').textContent, /correct/i);
+  const scope = current.elements.get('#vocabulary-scope');
+  scope.value = 'all';
+  await scope.listeners.get('change')();
+  assert.equal(list.children.length, 1);
+  const direction = current.elements.get('#vocabulary-direction');
+  direction.value = 'base_to_source';
+  direction.listeners.get('change')();
+  assert.equal(list.children[0].children[0].textContent, 'walk');
+  current.elements.get('#vocabulary-toggle-answers').listeners.get('click')();
+  const search = current.elements.get('#vocabulary-filter');
+  search.value = 'gehen';
+  search.listeners.get('input')();
+  assert.equal(list.children.length, 0);
+  search.value = '';
+  search.listeners.get('input')();
+  toggle.checked = false;
+  await toggle.listeners.get('change')();
+  assert.equal(list.children.length, 2);
+});
+
+test('lookup exposes a correction editor for its exact occurrence', async () => {
+  const current = reader({form: 'word', context: {segments: []}, phrases: [], analyses: [
+    {kind: 'meaning', id: 'm1', lemma: 'word', translation: 'old', occurrence_id: 'o1', surfaces: []},
+  ]}, {study: true});
+  await nextTick();
+  await current.app.showLookup({dataset: {surface: 's1'}, classList: {add() {}}});
+  const card = current.elements.get('#lookup-content').children[1];
+  const edit = card.children.find(child => child.textContent === 'Edit');
+  assert.ok(edit, 'each lookup meaning has an Edit button');
+  await edit.listeners.get('click')();
+  assert.ok(current.paths.includes('/api/correction-occurrences/meaning/m1?occurrence=o1'));
+});
+
+
+test('passage selection submits only the chosen occurrence with verified practice answer', async () => {
+  const writes = [];
+  const occurrence = (id, status = 'original') => ({occurrence_id: id, token: 'token-' + id, revision: 2,
+    status, translation: 'old', original_translation: 'old', label: id,
+    context: {language: 'de', direction: 'ltr', segments: [{text: '<word>', highlight: true}]},
+    practice: {form: 'answer', article: 'der', gender: 'masculine', gender_options: ['masculine'], article_required: true, gender_required: true}});
+  const current = reader(null, {study: true, pathname: '/books/one/', correctionFetch: async (path, options) => {
+    if (options?.method === 'PUT') { writes.push(JSON.parse(options.body)); return {ok: true, json: async () => ({})}; }
+    return {ok: true, json: async () => ({occurrences: [occurrence('one'), occurrence('two')], next_offset: null})};
+  }});
+  await nextTick();
+  await current.app.openCorrection({kind: 'meaning', id: 'entry', lemma: 'word'});
+  const choice = current.elements.get('#correction-occurrence');
+  choice.value = 'two'; choice.listeners.get('change')();
+  const context = current.elements.get('#correction-context');
+  assert.equal(context.children[0].tag, 'mark');
+  assert.equal(context.children[0].textContent, '<word>');
+  current.elements.get('#correction-translation').value = 'new';
+  current.elements.get('#correction-confirm').checked = true;
+  await current.app.saveCorrection('replace');
+  assert.deepEqual(writes[0], {kind: 'meaning', id: 'entry', occurrence_id: 'two', token: 'token-two', revision: 2,
+    action: 'replace', translation: 'new', answer: {form: 'answer', article: 'der', gender: 'masculine'}});
+  assert.ok(current.paths.some(path => path.startsWith('/books/one/api/correction-occurrences/')));
+});
+
+test('a stale correction stays open and tells the reader to reload', async () => {
+  const item = {occurrence_id: 'one', token: 'token', revision: 0, status: 'original',
+    translation: 'old', original_translation: 'old', label: 'one', practice: null,
+    context: {segments: [{text: 'word', highlight: true}]}};
+  const current = reader(null, {study: true, correctionFetch: async (_path, options) => options?.method === 'PUT'
+    ? {ok: false, status: 409} : {ok: true, json: async () => ({occurrences: [item], next_offset: null})}});
+  await nextTick();
+  await current.app.openCorrection({kind: 'meaning', id: 'one', lemma: 'word'});
+  await current.app.saveCorrection('flag');
+  assert.equal(current.elements.get('#correction').open, true);
+  assert.match(current.elements.get('#correction-message').textContent, /changed.*reopen/i);
+});
+
+test('invalid correction displays the server validation message', async () => {
+  const item = {occurrence_id: 'one', token: 'token', revision: 0, status: 'original',
+    translation: 'old', original_translation: 'old', label: 'one', practice: null, context: {segments: []}};
+  const current = reader(null, {study: true, correctionFetch: async (_path, options) => options?.method === 'PUT'
+    ? {ok: false, status: 400, json: async () => ({error: 'Answer does not match the replacement.'})}
+    : {ok: true, json: async () => ({occurrences: [item], next_offset: null})}});
+  await nextTick();
+  await current.app.openCorrection({kind: 'meaning', id: 'one', lemma: 'word'});
+  await current.app.saveCorrection('flag');
+  assert.equal(current.elements.get('#correction-message').textContent, 'Answer does not match the replacement.');
 });

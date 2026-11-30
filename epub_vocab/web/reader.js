@@ -25,6 +25,7 @@ const vocabularyToggle = document.querySelector('#vocabulary-toggle-answers');
 let vocabularyAnswersHidden = false;
 const moreVocabulary = document.querySelector('#more-vocabulary');
 const vocabularyFilter = document.querySelector('#vocabulary-filter');
+const vocabularyCorrected = document.querySelector('#vocabulary-corrected');
 const vocabularyStatus = document.querySelector('#vocabulary-status');
 const vocabularyList = document.querySelector('#vocabulary-list');
 const linkHistory = [];
@@ -90,7 +91,15 @@ function textNode(tag, text, className) {
 
 async function request(path, options) {
   const response = await fetch(bookPath + path.slice(1), options);
-  if (!response.ok) throw new Error('This content is unavailable.');
+  if (!response.ok) {
+    if (response.status === 409 && path === '/api/selection') throw new Error('This word changed. Reopen its meaning before saving.');
+    if (response.status === 409) throw new Error('This correction changed. Close and reopen the editor to load the latest version.');
+    if (['/api/correction', '/api/selection'].includes(path) && response.status === 400) {
+      const body = await response.json().catch(() => null);
+      if (typeof body?.error === 'string') throw new Error(body.error);
+    }
+    throw new Error('This content is unavailable.');
+  }
   return response.json();
 }
 
@@ -315,6 +324,17 @@ function selectionControls(entry, translationButton = null, onChange = null) {
   const status = textNode('span', '', 'label');
   status.setAttribute('role', 'status');
   const practise = entry.trainable && !onChange ? translationButton || textNode('button', 'Practise') : null;
+  let answer = null;
+  if (practise && entry.practice_offer && entry.choose_answer) {
+    answer = document.createElement('input');
+    answer.type = 'text';
+    answer.maxLength = 300;
+    answer.lang = baseLanguage;
+    answer.value = entry.practice_answer || '';
+    answer.placeholder = 'Translation for this passage';
+    answer.setAttribute('aria-label', answer.placeholder);
+    controls.append(answer);
+  }
   const known = textNode('button', '');
   known.type = 'button';
   const clear = textNode('button', 'Clear');
@@ -330,14 +350,26 @@ function selectionControls(entry, translationButton = null, onChange = null) {
       : explanations[entry.reason] || 'Lookup only';
     status.textContent = { known: 'Known', to_practise: 'To practise',
                            unreviewed: entry.trainable ? '' : reference }[entry.state];
+    if (entry.needs_confirmation) status.textContent = entry.correction?.status === 'flagged'
+      ? 'Practice paused. Correct the flagged translation.'
+      : 'Practice paused. Confirm the translation in the passage.';
+    if (entry.practice_unavailable) status.textContent = 'Practice paused. This meaning is now for lookup only.';
     known.hidden = entry.state === 'known';
     known.disabled = false;
     clear.hidden = entry.state === 'unreviewed';
     clear.disabled = false;
-    if (practise) practise.disabled = entry.state === 'to_practise';
+    if (practise) practise.disabled = entry.state === 'to_practise' && !entry.needs_confirmation;
+    if (answer) answer.hidden = practise.disabled;
   }
 
   async function setState(state) {
+    const personal = entry.practice_offer && state === 'to_practise';
+    const form = personal ? (answer ? answer.value.trim() : entry.translation) : '';
+    if (personal && !form) {
+      status.textContent = 'Enter the translation you want to practise for this passage.';
+      answer?.focus();
+      return;
+    }
     if (practise) practise.disabled = true;
     known.disabled = true;
     clear.disabled = true;
@@ -347,15 +379,18 @@ function selectionControls(entry, translationButton = null, onChange = null) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           kind: entry.kind, id: entry.id, state, operation: crypto.randomUUID(),
+          ...(personal ? {occurrence: entry.occurrence_id, answer: form, offer: entry.practice_offer, revision: entry.revision} : {}),
         }),
       });
+      entry.needs_confirmation = false;
+      if (personal) entry.practice_answer = form;
       entry.state = result.state;
       entry.revision = result.revision;
       update();
       onChange?.();
-    } catch {
+    } catch (error) {
       update();
-      status.textContent = 'Could not update vocabulary.';
+      status.textContent = error.message || 'Could not update vocabulary.';
     }
   }
 
@@ -381,7 +416,7 @@ function definition(entry, isPhrase) {
   if (isPhrase) card.append(textNode('p', 'Expression', 'label'));
   let translationButton = null;
   if (entry.translation) {
-    const clickable = studyEnabled && entry.trainable;
+    const clickable = studyEnabled && entry.trainable && !entry.choose_answer;
     const translation = textNode(clickable ? 'button' : 'p', entry.translation, 'translation');
     translation.lang = baseLanguage;
     if (clickable) {
@@ -391,8 +426,14 @@ function definition(entry, isPhrase) {
     }
     card.append(translation);
   }
+  if (entry.correction?.status === 'flagged') card.append(textNode('p', 'Flagged as wrong', 'label'));
+  if (entry.correction?.status === 'corrected') card.append(textNode('p', 'Corrected', 'label'));
+  if (studyEnabled && entry.occurrence_id) card.append(correctionButton(entry, entry.occurrence_id));
   if (studyEnabled) card.append(selectionControls(entry, translationButton));
-  if (entry.gloss) card.append(textNode('p', entry.gloss));
+  if (entry.gloss) {
+    const edited = entry.correction && entry.correction.status !== 'original';
+    card.append(textNode('p', edited ? 'Original explanation · ' + entry.gloss : entry.gloss));
+  }
   if (entry.note) card.append(textNode('p', entry.note));
   if (entry.grammar) {
     const { forms, features, gender, number, irregular, note } = entry.grammar;
@@ -618,6 +659,7 @@ function renderVocabulary() {
     vocabularyStatus.textContent = 'Showing ' + visible.length + ' of ' + matches.length + ' entries.';
   } else {
     vocabularyStatus.textContent = entries.length ? 'No matching words or expressions.'
+      : studyEnabled && vocabularyCorrected.checked ? 'No saved words or expressions with a corrected translation in this scope.'
       : studyEnabled ? 'No words or expressions marked To practise in this scope.'
       : 'Vocabulary review is pending for this selection.';
   }
@@ -639,6 +681,9 @@ function renderVocabulary() {
       row.append(meaning);
     }
     if (entry.kind === 'phrase') row.append(textNode('span', 'Expression', 'label'));
+    if (entry.correction?.status === 'flagged') row.append(textNode('span', 'Flagged as wrong', 'label'));
+    if (entry.correction?.status === 'corrected') row.append(textNode('span', 'Corrected', 'label'));
+    if (studyEnabled && !hideAnswers) row.append(correctionButton(entry, vocabularyCorrected.checked ? entry.occurrence_id : null));
     if (studyEnabled) row.append(selectionControls(entry, null, () => {
       if (!vocabularyDialog.open || !vocabularyEntries.includes(entry)) return;
       renderVocabulary();
@@ -664,7 +709,8 @@ async function loadVocabulary() {
   vocabularyList.replaceChildren();
   try {
     const scope = wholeBook ? 'all' : shownChapter;
-    const result = await request('/api/vocabulary/' + encodeURIComponent(scope));
+    const filter = studyEnabled && vocabularyCorrected.checked ? '?corrected=1' : '';
+    const result = await request('/api/vocabulary/' + encodeURIComponent(scope) + filter);
     if (version !== vocabularyVersion) return;
     vocabularyEntries = result.entries;
     vocabularyFilter.disabled = false;
@@ -698,6 +744,7 @@ function openVocabulary(scope = 'chapter') {
 chapterVocabulary.addEventListener('click', () => openVocabulary());
 
 vocabularyScope.addEventListener('change', loadVocabulary);
+vocabularyCorrected.addEventListener('change', loadVocabulary);
 vocabularyDirection.addEventListener('change', () => {
   vocabularyLimit = vocabularyPageSize;
   renderVocabulary();
@@ -716,6 +763,166 @@ moreVocabulary.addEventListener('click', () => {
 });
 document.querySelector('#close-vocabulary').addEventListener('click', () => vocabularyDialog.close());
 vocabularyDialog.addEventListener('close', () => { vocabularyVersion += 1; });
+
+
+const correctionDialog = document.querySelector('#correction');
+const correctionMessage = document.querySelector('#correction-message');
+const correctionChoice = document.querySelector('#correction-occurrence');
+const correctionMore = document.querySelector('#correction-more');
+const correctionContext = document.querySelector('#correction-context');
+const correctionOriginal = document.querySelector('#correction-original');
+const correctionTranslation = document.querySelector('#correction-translation');
+const correctionPractice = document.querySelector('#correction-practice');
+const correctionConfirm = document.querySelector('#correction-confirm');
+const correctionAnswer = document.querySelector('#correction-answer');
+const correctionArticle = document.querySelector('#correction-article');
+const correctionGender = document.querySelector('#correction-gender');
+let correctionState = null;
+let correctionEpoch = 0;
+
+function correctionButton(entry, occurrence = null) {
+  const button = textNode('button', 'Edit');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Edit translation for ' + entry.lemma);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => openCorrection(entry, occurrence));
+  return button;
+}
+
+function renderCorrection() {
+  const state = correctionState;
+  const occurrence = state?.occurrences.find(item => item.occurrence_id === correctionChoice.value);
+  correctionContext.replaceChildren();
+  if (!occurrence) return;
+  correctionContext.lang = occurrence.context.language || sourceLanguage;
+  correctionContext.dir = occurrence.context.direction || 'auto';
+  for (const segment of occurrence.context.segments) {
+    correctionContext.append(segment.highlight ? textNode('mark', segment.text) : document.createTextNode(segment.text));
+  }
+  const original = occurrence.original_translation || occurrence.original_gloss || 'No translation';
+  const stateLabel = { original: '', flagged: ' · Flagged as wrong', corrected: ' · Corrected' };
+  correctionOriginal.textContent = 'Original translation · ' + original + stateLabel[occurrence.status]
+    + (occurrence.practice_paused ? ' · Practice paused' : '');
+  correctionTranslation.value = occurrence.status === 'corrected' ? occurrence.translation : '';
+  correctionPractice.hidden = !occurrence.practice;
+  correctionConfirm.checked = !!occurrence.practice && occurrence.status === 'corrected'
+    && occurrence.practice_paused === false;
+  if (occurrence.practice) {
+    const practice = occurrence.practice;
+    correctionAnswer.value = practice.form || '';
+    correctionArticle.value = practice.article || '';
+    correctionAnswer.required = !!practice.form;
+    correctionArticle.required = !!practice.article_required;
+    correctionArticle.hidden = !(practice.article_allowed ?? (practice.article_required || practice.article));
+    document.querySelector('#correction-article-label').hidden = correctionArticle.hidden;
+    correctionGender.required = !!practice.gender_required;
+    correctionGender.hidden = !practice.gender_options?.length;
+    document.querySelector('#correction-gender-label').hidden = correctionGender.hidden;
+    correctionGender.replaceChildren();
+    const empty = textNode('option', 'Choose gender'); empty.value = ''; correctionGender.append(empty);
+    for (const gender of practice.gender_options || []) {
+      const option = textNode('option', gender); option.value = gender; correctionGender.append(option);
+    }
+    correctionGender.value = practice.gender || '';
+  }
+}
+
+async function loadCorrectionPage(offset = null) {
+  const state = correctionState;
+  const epoch = correctionEpoch;
+  const query = new URLSearchParams();
+  if (state.exact) query.set('occurrence', state.exact);
+  else query.set('chapter', state.scope);
+  if (offset !== null) query.set('offset', String(offset));
+  correctionMessage.textContent = 'Loading passages…';
+  try {
+    const result = await request('/api/correction-occurrences/' + encodeURIComponent(state.entry.kind) + '/' + encodeURIComponent(state.entry.id) + '?' + query);
+    if (epoch !== correctionEpoch) return;
+    const selected = correctionChoice.value;
+    for (const occurrence of result.occurrences || []) {
+      if (state.occurrences.some(item => item.occurrence_id === occurrence.occurrence_id)) continue;
+      state.occurrences.push(occurrence);
+      const passage = occurrence.context.segments.map(segment => segment.text).join('').trim();
+      const excerpt = passage.length > 72 ? passage.slice(0, 72) + '…' : passage;
+      const option = textNode('option', occurrence.label + (excerpt ? ' · ' + excerpt : ''));
+      option.value = occurrence.occurrence_id;
+      correctionChoice.append(option);
+    }
+    state.next = result.next_offset;
+    correctionMore.hidden = state.next == null;
+    if (state.occurrences.length && !correctionChoice.value) correctionChoice.value = state.occurrences[0].occurrence_id;
+    correctionMessage.textContent = state.occurrences.length ? '' : 'No passages available.';
+    if (!selected) renderCorrection();
+  } catch (error) {
+    if (epoch === correctionEpoch) correctionMessage.textContent = error.message;
+  }
+}
+
+function openCorrection(entry, exact = null) {
+  correctionEpoch += 1;
+  correctionState = {entry, exact, scope: vocabularyScope.value === 'all' ? 'all' : shownChapter, occurrences: [], next: null};
+  correctionChoice.replaceChildren();
+  correctionContext.replaceChildren();
+  correctionOriginal.textContent = '';
+  correctionTranslation.value = '';
+  correctionPractice.hidden = true;
+  correctionMore.hidden = true;
+  correctionDialog.showModal();
+  return loadCorrectionPage();
+}
+
+async function saveCorrection(action) {
+  const state = correctionState;
+  const occurrence = state?.occurrences.find(item => item.occurrence_id === correctionChoice.value);
+  if (!occurrence || state.saving) return;
+  const translation = action === 'replace' ? correctionTranslation.value.trim() : null;
+  if (action === 'replace' && !translation) { correctionMessage.textContent = 'Enter a replacement translation.'; return; }
+  let answer = null;
+  if (action === 'replace' && occurrence.practice && correctionConfirm.checked) {
+    answer = {form: correctionAnswer.value.trim(), article: correctionArticle.value.trim() || null, gender: correctionGender.value || null};
+    if (!answer.form || (occurrence.practice.article_required && !answer.article) || (occurrence.practice.gender_required && !answer.gender)) {
+      correctionMessage.textContent = 'Complete the required practice answer fields.'; return;
+    }
+  }
+  const epoch = correctionEpoch;
+  state.saving = true;
+  correctionMessage.textContent = 'Saving…';
+  try {
+    await request('/api/correction', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+      kind: state.entry.kind, id: state.entry.id, occurrence_id: occurrence.occurrence_id,
+      token: occurrence.token, revision: occurrence.revision, action, translation, answer,
+    })});
+    if (epoch !== correctionEpoch) return;
+    correctionDialog.close();
+    if (vocabularyDialog.open) {
+      await loadVocabulary();
+      document.querySelector('#close-vocabulary').focus();
+    } else if (displayed) {
+      const word = displayed;
+      await showLookup(word, true);
+      word.focus();
+    }
+  } catch (error) {
+    if (epoch === correctionEpoch) correctionMessage.textContent = error.message;
+  } finally {
+    state.saving = false;
+  }
+}
+correctionConfirm.addEventListener('change', () => {
+  const current = correctionState?.occurrences.find(item => item.occurrence_id === correctionChoice.value);
+  // Suggest the replacement as the practice form and leave the final choice to the learner.
+  if (correctionConfirm.checked && current?.practice
+      && correctionAnswer.value === current.practice.form && correctionTranslation.value.trim()) {
+    correctionAnswer.value = correctionTranslation.value.trim();
+  }
+});
+correctionChoice.addEventListener('change', renderCorrection);
+correctionMore.addEventListener('click', () => loadCorrectionPage(correctionState.next));
+document.querySelector('#correction-close').addEventListener('click', () => correctionDialog.close());
+correctionDialog.addEventListener('close', () => { correctionEpoch += 1; correctionState = null; });
+for (const action of ['replace', 'flag', 'undo']) {
+  document.querySelector('#correction-' + action).addEventListener('click', () => saveCorrection(action));
+}
 
 let viewportWidth = window.innerWidth;
 let widthUpdatePending = false;
@@ -949,14 +1156,14 @@ panel.addEventListener('keydown', event => {
 
 document.addEventListener('click', event => {
   if (panel.classList.contains('open') && !panel.contains(event.target)
-      && !vocabularyDialog.contains(event.target) && !event.target.closest('.word')) {
+      && !vocabularyDialog.contains(event.target) && !correctionDialog.contains(event.target) && !event.target.closest('.word')) {
     closeLookup();
   }
 });
 
 dismiss.addEventListener('click', closeLookup);
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && panel.classList.contains('open')) closeLookup();
+  if (event.key === 'Escape' && !correctionDialog.open && panel.classList.contains('open')) closeLookup();
 });
 
 request('/api/book').then(async book => {

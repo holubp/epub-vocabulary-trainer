@@ -13,11 +13,12 @@ from pathlib import Path
 import sys
 from time import monotonic
 from traceback import extract_tb
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from .annotations import validate_response
 from .archive import BookError, read_members
 from .codex_task import DRAFT_FILES, assemble
+from .corrections import CorrectionConflict, CorrectionError
 from .diagnostics import DiagnosticLog, bind, current_log, note, phase
 from .markup import RASTER_BYTES
 from .prepared_source import json_bytes, load_prepared_source, prepare_source
@@ -327,7 +328,7 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
             ('/api/book', 'book info'), ('/api/library', 'library listing'),
             ('/api/chapters/', 'chapter'), ('/api/lookup/', 'word lookup'),
             ('/api/vocabulary/', 'vocabulary'), ('/api/images/', 'image'),
-            ('/api/practice/', 'practice'),
+            ('/api/practice/', 'practice'), ('/api/correction', 'correction'),
             ('/api/position', 'reading position'), ('/api/selection', 'study selection'),
         ):
             if (prefix.endswith('/') and path.startswith(prefix)) or (
@@ -414,6 +415,8 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
             try:
                 with self._book() as (route, (epub, view, state, _)):
                     self._get_book(route, epub, view, state)
+            except CorrectionError as error:
+                self._reply(400, json_bytes({'error': str(error)}))
             except (KeyError, UnicodeError):
                 self._reply(404, json_bytes({'error': 'Page or entry unavailable.'}))
             except (OSError, ValueError):
@@ -436,14 +439,38 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
             elif route == '/api/position' and state is not None:
                 position = state.position()
                 data = asdict(position) if position is not None else None
+            elif path.startswith('/api/correction-occurrences/') and state is not None:
+                parts = path.split('/')
+                if len(parts) != 5:
+                    raise KeyError(path)
+                kind, identity = (unquote(part, errors='strict') for part in parts[-2:])
+                try:
+                    options = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+                    if (options.keys() - {'chapter', 'occurrence', 'offset'}
+                            or any(len(items) != 1 or not items[0] or len(items[0]) > 256
+                                   for items in options.values())):
+                        raise ValueError
+                    offset = int(options.get('offset', ['0'])[0])
+                    if not 0 <= offset <= 10_000_000:
+                        raise ValueError
+                except ValueError as error:
+                    raise CorrectionError('Invalid occurrence list request.') from error
+                data = view.correction_view.list(kind, identity, options.get('chapter', [None])[0],
+                                                options.get('occurrence', [None])[0], offset)
             elif parent == '/api/chapters':
                 with phase('Render the chapter', detail=True):
                     data = view.chapter(identifier)
             elif parent == '/api/lookup':
                 data = view.lookup(identifier)
-            elif parent == '/api/vocabulary':
+            elif path.rpartition('/')[0] == '/api/vocabulary':
+                scope = unquote(path.rpartition('/')[2], errors='strict')
                 with phase('Load the vocabulary list', detail=True):
-                    data = view.vocabulary(identifier)
+                    if not query:
+                        data = view.vocabulary(scope)
+                    elif query == 'corrected=1' and state is not None:
+                        data = view.vocabulary(scope, corrected_only=True)
+                    else:
+                        raise CorrectionError('Invalid vocabulary filter.')
             elif parent == '/api/images':
                 resource = view.resources[identifier]
                 with read_members(epub) as members:
@@ -476,6 +503,10 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
                     raise ValueError('Incomplete request')
                 data = decode_json(raw, 'request')
                 result = handler(data)
+            except CorrectionConflict as error:
+                self._reply(409, json_bytes({'error': str(error)}))
+            except CorrectionError as error:
+                self._reply(400, json_bytes({'error': str(error)}))
             except (KeyError, TypeError, ValueError):
                 self._reply(400, json_bytes({'error': 'Invalid study request.'}))
             else:
@@ -504,6 +535,7 @@ def serve_preview(book_path: Path, preview: Preview, port: int, *, verbose=False
                             self._read_only()
                             return
                         handlers = {
+                            '/api/correction': view.correction_view.save,
                             '/api/selection': lambda data: asdict(view.update_selection(data)),
                             '/api/position': lambda data: asdict(view.update_position(data)),
                         }

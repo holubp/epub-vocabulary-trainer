@@ -65,12 +65,37 @@
         <option value="base_to_source">Translation to book language</option>
       </select>
       <button type="button" id="vocabulary-toggle-answers" aria-pressed="false">Hide answers</button>
+      <label><input type="checkbox" id="vocabulary-corrected"> Only words I corrected</label>
     </div>
     <label for="vocabulary-filter" id="vocabulary-filter-label">Find a word or meaning</label>
     <input type="search" id="vocabulary-filter">
     <p id="vocabulary-status" role="status"></p>
     <ul id="vocabulary-list"></ul>
     <button type="button" id="more-vocabulary" hidden>Show more</button>
+  </dialog>
+  <dialog id="correction" aria-labelledby="correction-title">
+    <div class="vocabulary-header"><h2 id="correction-title">Edit translation</h2>
+      <button type="button" id="correction-close" aria-label="Close translation editor">×</button></div>
+    <p id="correction-message" role="status"></p>
+    <label for="correction-occurrence">Passage</label>
+    <select id="correction-occurrence"></select>
+    <button type="button" id="correction-more" hidden>More passages</button>
+    <blockquote id="correction-context"></blockquote>
+    <p id="correction-original"></p>
+    <label for="correction-translation">Replacement translation</label>
+    <input id="correction-translation" type="text" maxlength="300">
+    <fieldset id="correction-practice" hidden>
+      <legend>Confirm the practice answer</legend>
+      <label><input id="correction-confirm" type="checkbox"> Confirm a verified practice answer</label>
+      <label for="correction-answer">Accepted answer</label><input id="correction-answer" type="text" maxlength="300">
+      <label id="correction-article-label" for="correction-article">Article</label><input id="correction-article" type="text" maxlength="300">
+      <label id="correction-gender-label" for="correction-gender">Gender</label><select id="correction-gender"></select>
+    </fieldset>
+    <div class="practice-actions">
+      <button type="button" id="correction-replace">Save replacement</button>
+      <button type="button" id="correction-flag">Flag as wrong</button>
+      <button type="button" id="correction-undo">Undo correction</button>
+    </div>
   </dialog>
   <dialog id="practice" aria-labelledby="practice-title">
     <div class="vocabulary-header">

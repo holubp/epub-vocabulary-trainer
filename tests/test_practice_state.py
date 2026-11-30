@@ -1,7 +1,7 @@
 """Transactional practice over an on-disk progress database and fixed clock."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
@@ -221,6 +221,40 @@ class PracticeStateTests(unittest.TestCase):
             result = self.state.schedule(*FIRST, FORWARD)
             self.assertEqual((result.streak, result.due_at), (1, NOW + timedelta(minutes=10)))
             self.assertIsNone(self.state.retry_ticket('session', FORWARD))
+
+    def test_legacy_schedule_and_retry_migrate_without_losing_attempts(self):
+        with self.open():
+            attempt = self.issue()
+            self.submit(attempt, 'legacy-result', answer='wrong')
+            schedule = self.state.schedule(*FIRST, FORWARD)
+            ticket = self.state.retry_ticket('session', FORWARD)
+        with closing(sqlite3.connect(self.path)) as database, database:
+            # Reproduce the previously shipped, unscoped schedule schema.
+            schemas = {name: database.execute('SELECT sql FROM sqlite_master WHERE name=?',
+                                              (name,)).fetchone()[0]
+                       for name in ('practice_schedule', 'practice_retry')}
+            database.execute('CREATE TEMP TABLE old_schedule AS SELECT * FROM practice_schedule')
+            database.execute("""
+                CREATE TEMP TABLE old_retry AS
+                SELECT session_id,direction,kind,entry_id,due_at,eligible,completed,result_revision
+                FROM practice_retry
+            """)
+            database.execute('DROP TABLE practice_retry')
+            database.execute('DROP TABLE practice_schedule')
+            database.execute(schemas['practice_schedule'].replace(
+                'PRIMARY KEY (kind, entry_id, direction, learning_fingerprint)',
+                'PRIMARY KEY (kind, entry_id, direction)',
+            ))
+            database.execute(schemas['practice_retry']
+                             .replace('learning_fingerprint TEXT NOT NULL,', '')
+                             .replace('direction, learning_fingerprint)', 'direction)'))
+            database.execute('INSERT INTO practice_schedule SELECT * FROM old_schedule')
+            database.execute('INSERT INTO practice_retry SELECT * FROM old_retry')
+        with self.open():
+            self.assertEqual(self.state.schedule(*FIRST, FORWARD), schedule)
+            self.assertEqual(self.state.retry_ticket('session', FORWARD), ticket)
+            self.assertEqual(self.state.attempt(attempt.id), attempt)
+            self.assertEqual(self.submit(attempt, 'legacy-result', answer='wrong').status, 'incorrect')
 
     def test_ticket_cannot_authorize_after_a_different_session_changes_the_result_revision(self):
         with self.open():

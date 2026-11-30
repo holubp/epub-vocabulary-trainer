@@ -7,11 +7,14 @@ import re
 import sys
 from threading import RLock
 
+from .correction_view import PassageCorrections
 from .diagnostics import note, phase
 from .epub import extract_book
 from .index import open_index
 from .output import private_input_root, protect_private_output
 from .practice import PracticeManager
+from .practice_records import _hash
+from .reader_cards import ReaderCards, available, single_answer
 from .preview import Preview, serve_preview
 from .progress import Position, ProgressError, ProgressMismatch, ProgressStore
 
@@ -24,6 +27,8 @@ class IndexedView(Preview):
         self.index = index
         self.progress = progress
         self._reads = RLock()
+        self.correction_view = PassageCorrections(self)
+        self.reader_cards = ReaderCards(self)
 
     def _words(self, block_id):
         return self.index.surface_rows(block_id)
@@ -42,9 +47,33 @@ class IndexedView(Preview):
         related = row.get('related_phrase')
         if related:
             fields['related_phrase'] = self.index.entry('phrase', related)['lemma']
-        return {**self._definition(row, lemma), **fields, 'kind': kind,
+        result = {**self._definition(row, lemma), **fields, 'kind': kind,
                 'state': selection.state, 'revision': selection.revision,
-                'trainable': row['eligibility'] == 'practice', 'reason': row['reason']}
+                  'trainable': row['eligibility'] == 'practice', 'reason': row['reason']}
+        token = result.pop('occurrence_token', None)
+        correction = result.get('correction')
+        if correction is not None and correction['status'] == 'corrected':
+            result['translation'] = correction['translation']
+        personal = kind == 'sense' and available(row, fields.get('pos'))
+        if selection.state == 'to_practise' and row['eligibility'] == 'lookup_only' and not personal:
+            result['practice_unavailable'] = True
+        if personal:
+            choice = self.progress.reader_card(self.reader_cards.namespace, row['id'])
+            in_passage = 'location' not in fields and 'occurrence_id' in fields
+            if choice and selection.state == 'to_practise':
+                result['needs_confirmation'] = self.reader_cards.active(
+                    row['id'], choice, 'source_to_base') is None
+            if choice and not result.get('needs_confirmation'):
+                if not in_passage:
+                    result['translation'] = choice[2]
+                elif choice[0] == fields['occurrence_id']:
+                    result['practice_answer'] = choice[2]
+            if in_passage and (not correction or correction['status'] != 'flagged'):
+                result['trainable'] = True
+                result['choose_answer'] = not single_answer(result['translation'])
+                result['practice_offer'] = self.reader_cards.offer(
+                    token, correction['revision'] if correction else 0)
+        return result
 
     def lookup(self, surface_id):
         with self._reads:
@@ -59,33 +88,62 @@ class IndexedView(Preview):
                     language=row['lexeme']['language'], features=row['component']['features'],
                     note=row['component']['note'], grammar=row['grammar'],
                     surfaces=list(row['component']['surface_roles']),
+                    **self.correction_view.lookup_fields('sense', row['sense'], row['component']['id']),
                 )
                 for row in lookup['components']
             ]
-            phrases = [self._present_entry('phrase', row, row['lemma'], surfaces=row['surfaces'])
-                       for row in lookup['phrases']]
+            phrases = [
+                self._present_entry('phrase', row, row['lemma'], surfaces=row['surfaces'],
+                                    **self.correction_view.lookup_fields('phrase', row, row['occurrence_id']))
+                for row in lookup['phrases']
+            ]
             return self._present_lookup(block, surface_id, analyses, phrases)
 
-    def vocabulary(self, chapter_id):
+    def vocabulary(self, chapter_id, *, corrected_only=False):
         scope = None if chapter_id == 'all' else chapter_id
         rows = []
-        with self._reads:
+        with self.progress.study_lock, self._reads:
             saved = [key for key, selection in self.progress.selection_snapshot().items()
                      if selection.state == 'to_practise']
+            if corrected_only:
+                corrections = self.progress.corrections.replacement_anchors(self.correction_view.source)
+                saved = [key for key in saved if key in corrections]
+            else:
+                corrections = self.correction_view.snapshot()
             for entry in self.index.selected_vocabulary(scope, saved):
                 kind = entry['kind']
-                surface = self.index.surface(entry['surface'])
+                key = kind, entry['id']
+                if corrected_only:
+                    example = self.correction_view.corrected_example(kind, entry, scope, corrections[key])
+                    if example is None:
+                        continue
+                    surface, edited = example
+                else:
+                    surface = self.index.surface(entry['surface'])
+                    edited = {}
+                    if key in corrections:
+                        matches = self.index.lookup(surface['id'])
+                        if kind == 'sense':
+                            occurrence = next(row['component']['id'] for row in matches['components']
+                                              if row['sense']['id'] == entry['id'])
+                        else:
+                            occurrence = next(row['occurrence_id'] for row in matches['phrases']
+                                              if row['id'] == entry['id'])
+                        edited = self.correction_view.lookup_fields(kind, entry, occurrence)
                 owners = [owner for span, owner in self.chapter_owners.get(surface['block'], ())
                           if span.end > surface['start'] and span.start < surface['end']]
                 destination = scope if scope in owners else next(iter(owners), None)
                 location = {'chapter': destination, 'surface': surface['id']} if destination else None
                 if kind == 'sense':
                     lexeme = self.index.lexeme(entry['lexeme'])
-                    row = self._present_entry(kind, entry, lexeme['lemma'], language=lexeme['language'],
-                                              article=lexeme['grammar']['article'], location=location)
+                    row = self._present_entry(kind, entry, lexeme['lemma'], language=lexeme['language'], pos=lexeme['pos'],
+                                              article=lexeme['grammar']['article'], location=location, **edited)
                 else:
                     row = self._present_entry(kind, entry, entry['lemma'],
-                                              language=self.source.source_language, location=location)
+                                              language=self.source.source_language, location=location, **edited)
+                if corrected_only:
+                    # A personal practice answer can belong to a different passage.
+                    row['translation'] = edited['correction']['translation']
                 if row['state'] == 'to_practise':
                     rows.append(row)
         return {'chapter': scope, 'entries': rows}
@@ -106,15 +164,27 @@ class IndexedView(Preview):
         return position
 
     def update_selection(self, data):
-        if not isinstance(data, dict) or set(data) != {'kind', 'id', 'state', 'operation'}:
+        fields = {'kind', 'id', 'state', 'operation'}
+        if (not isinstance(data, dict) or set(data) not in (fields, fields | {'occurrence', 'answer', 'offer', 'revision'})
+                or not all(isinstance(value, str) for key, value in data.items() if key != 'revision')
+                or ('revision' in data and type(data['revision']) is not int)):
             raise ValueError('Invalid selection')
-        if not all(isinstance(value, str) for value in data.values()):
-            raise ValueError('Invalid selection')
-        with self._reads:
-            entry = self.index.entry(data['kind'], data['id'])
-        if data['state'] == 'to_practise' and entry['eligibility'] != 'practice':
-            raise ValueError('This entry is for lookup only')
-        return self.progress.set_selection(data['kind'], data['id'], data['state'], data['operation'])
+        kind, identity, state = data['kind'], data['id'], data['state']
+        with self.progress.study_lock, self._reads:
+            entry = self.index.entry(kind, identity)
+            card, digest = None, None
+            if 'occurrence' in data:
+                if kind != 'sense' or state != 'to_practise':
+                    raise ValueError('Invalid personal practice selection')
+                digest = _hash([data['occurrence'], data['answer'], data['offer'], data['revision']])
+                replay = self.progress.replay_selection(kind, identity, state, data['operation'], digest)
+                if replay:
+                    return replay
+                choice = self.reader_cards.choice(entry, data['occurrence'], data['answer'], data['offer'], data['revision'])
+                card = (self.reader_cards.namespace, choice)
+            elif state == 'to_practise' and entry['eligibility'] != 'practice':
+                raise ValueError('Select a grammatical meaning and answer in the passage.')
+            return self.progress.set_selection(kind, identity, state, data['operation'], card=card, digest=digest)
 
 
 def _study_data_directory(private_root):
