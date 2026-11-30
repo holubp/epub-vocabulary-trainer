@@ -41,6 +41,8 @@ platform scenarios beyond those tests.
   The indexed vocabulary list starts from saved practice selections and
   resolves their occurrences through the index. Scope limits occurrences
   to the selected chapter. The browser sorts by the displayed prompt language.
+  The browser groups adjacent punctuation around word buttons for wrapping,
+  keeping surface IDs and reading offsets on the original buttons.
 - `progress.py`, `practice_state.py`, and `reconcile.py` own mutable progress
   and compatibility checks. Keep imported index generations immutable.
   Reconciliation writes a verified copy after explicit acceptance of resets.

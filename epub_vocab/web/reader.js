@@ -111,6 +111,56 @@ function makeRun(run) {
   return target;
 }
 
+const attachedClosing = /^[\p{Pe}\p{Pf}\p{Pi}"'.,:;!?%‰…‥،؛؟।॥、。，．：；！？､｡]+/u;
+const spacedClosing = /^[\p{Pe}.,:;!?%‰…‥،؛؟।॥、。，．：；！？､｡]/u;
+const attachedOpening = /[\p{Ps}\p{Pi}\p{Pf}"'¿¡]+[ \t\u00a0\u202f]*$/u;
+
+function punctuationAroundWords(runs, followsWord, precedesWord) {
+  const isBoundary = run => run.line_break || 'page_break' in run || run.anchor !== undefined;
+  let firstBoundary = runs.length;
+  let lastBoundary = -1;
+  for (const [index, run] of runs.entries()) {
+    if (isBoundary(run)) {
+      firstBoundary = Math.min(firstBoundary, index);
+      lastBoundary = index;
+    }
+  }
+  const head = runs.slice(0, firstBoundary).map(run => run.text).join('');
+  const tail = runs.slice(lastBoundary + 1).map(run => run.text).join('');
+  const textLength = runs.reduce((length, run) => length + run.text.length, 0);
+  let closeAt = 0;
+  if (followsWord) {
+    const space = head.match(/^[ \t\u00a0\u202f]+/u)?.[0] || '';
+    const closing = head.slice(space.length).match(attachedClosing)?.[0];
+    if (closing && (!space || /[\u00a0\u202f]/u.test(space) || spacedClosing.test(closing))) {
+      closeAt = space.length + closing.length;
+    }
+  }
+  let openAt = textLength;
+  if (precedesWord) {
+    const available = tail.slice(Math.max(0, closeAt - (textLength - tail.length)));
+    const opening = available.match(attachedOpening)?.[0];
+    if (opening) openAt -= opening.length;
+  }
+
+  const result = {closing: [], middle: [], opening: []};
+  let offset = 0;
+  for (const run of runs) {
+    const end = offset + run.text.length;
+    if (isBoundary(run) || !run.text || (offset >= closeAt && end <= openAt)) {
+      result.middle.push(run);
+    } else {
+      const close = Math.max(0, Math.min(run.text.length, closeAt - offset));
+      const open = Math.max(close, Math.min(run.text.length, openAt - offset));
+      if (close) result.closing.push({...run, text: run.text.slice(0, close)});
+      if (close < open) result.middle.push({...run, text: run.text.slice(close, open)});
+      if (open < run.text.length) result.opening.push({...run, text: run.text.slice(open)});
+    }
+    offset = end;
+  }
+  return result;
+}
+
 function renderBlock(block) {
   if (block.image) {
     const image = document.createElement('img');
@@ -143,16 +193,29 @@ function renderBlock(block) {
     activeControl = link && makeLink(link);
   }
 
-  for (const segment of block.segments) {
+  function appendRuns(target, runs) {
+    for (const run of runs) {
+      followRun(run);
+      target.append(...controls.splice(0), makeRun(run));
+    }
+  }
+
+  const punctuation = block.segments.map((segment, index) => segment.surface ? null : punctuationAroundWords(
+    segment.runs, Boolean(block.segments[index - 1]?.surface), Boolean(block.segments[index + 1]?.surface),
+  ));
+  for (const [index, segment] of block.segments.entries()) {
     if (!segment.surface) {
-      for (const run of segment.runs) {
-        followRun(run);
-        outer.append(...controls.splice(0), makeRun(run));
-      }
+      appendRuns(outer, punctuation[index].middle);
       continue;
     }
+    const opening = punctuation[index - 1]?.opening || [];
+    const closing = punctuation[index + 1]?.closing || [];
+    const cluster = opening.length || closing.length ? document.createElement('span') : null;
+    if (cluster) cluster.classList.add('word-punctuation');
+    const target = cluster || outer;
+    if (opening.length) appendRuns(target, opening);
     followRun(segment.runs[0]);
-    outer.append(...controls.splice(0));
+    (opening.length ? target : outer).append(...controls.splice(0));
     const word = document.createElement('button');
     word.type = 'button';
     word.className = 'word';
@@ -166,7 +229,9 @@ function renderBlock(block) {
       followRun(run);
       word.append(makeRun(run));
     }
-    outer.append(word, ...controls.splice(0));
+    target.append(word, ...controls.splice(0));
+    if (closing.length) appendRuns(target, closing);
+    if (cluster) outer.append(cluster);
   }
   if (activeControl) outer.append(activeControl);
   return outer;

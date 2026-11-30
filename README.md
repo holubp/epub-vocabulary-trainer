@@ -41,6 +41,8 @@ how you run Python 3.
 - Hover over a word for a quick lookup, click to keep it open, or tap on a
   touchscreen. With a keyboard, Tab into the passage, use the arrow keys to
   move between words, and press Enter to open the lookup. Escape closes it.
+- Sentence punctuation wraps with its word. Select the word itself to open
+  the lookup.
 - **Click or tap the translation itself** to save a word. To save a phrase,
   click its translation in the **Expression** section. Saving changes the
   status to **To practise**.

@@ -119,6 +119,10 @@ button:disabled { opacity: .45; }
   text-align: start;
 }
 #passage :is(li, td, th) > :last-child { margin-block-end: 0; }
+.word-punctuation { white-space: nowrap; }
+.word-punctuation > .word { white-space: normal; }
+#passage pre .word-punctuation { white-space: pre; }
+#passage pre .word-punctuation > .word { white-space: pre-wrap; }
 .word {
   appearance: none;
   -webkit-user-select: text;

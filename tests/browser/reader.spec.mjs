@@ -45,6 +45,41 @@ async function open(page, mode, use) {
 }
 const word = (page, id) => page.locator(`.word[data-surface="${id}"]`);
 
+test('a word and its terminal period wrap onto the next line together', async ({ page }) => {
+  await open(page, 'study', async () => {
+    const particle = word(page, 's7');
+    await expect(particle).toHaveText('auf');
+    const lines = await particle.evaluate(node => {
+      const cluster = node.parentElement.cloneNode(true);
+      const paragraph = document.createElement('p');
+      const leading = document.createTextNode('x ');
+      paragraph.append(leading, cluster);
+      document.querySelector('#passage').append(paragraph);
+      try {
+        const word = cluster.querySelector('.word');
+        const leadingRange = document.createRange();
+        leadingRange.setStart(leading, 0);
+        leadingRange.setEnd(leading, 1);
+        const period = document.createRange();
+        period.selectNodeContents(cluster.lastChild);
+        const current = word.getBoundingClientRect();
+        const periodWidth = period.getBoundingClientRect().width;
+        paragraph.style.inlineSize = (current.right - paragraph.getBoundingClientRect().left + periodWidth / 2) + 'px';
+        const wordLine = word.getBoundingClientRect();
+        const periodLine = period.getBoundingClientRect();
+        return {
+          moved: wordLine.top > leadingRange.getBoundingClientRect().bottom,
+          onSameLine: periodLine.top < wordLine.bottom && periodLine.bottom > wordLine.top,
+          text: cluster.textContent,
+        };
+      } finally {
+        paragraph.remove();
+      }
+    });
+    expect(lines).toEqual({ moved: true, onSameLine: true, text: 'auf.' });
+  });
+});
+
 test('hover previews and pinning keeps the split verb while hovering another word', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, 'study', async () => {

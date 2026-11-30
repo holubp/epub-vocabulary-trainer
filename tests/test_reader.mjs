@@ -168,6 +168,32 @@ test('external destinations are explicit links and unsafe schemes have no contro
   assert.ok(current.paths.every(path => path.startsWith('/api/')));
 });
 
+test('punctuation stays with its word and preserves explicit break runs', async () => {
+  const current = reader();
+  await nextTick();
+  const plain = text => ({text, marks: []});
+  const node = current.app.renderBlock({id: 'b1', kind: 'p', segments: [
+    {surface: null, runs: [plain('„')]},
+    {surface: 'fall', offset: 1, runs: [plain('Fall')]},
+    {surface: null, runs: [{text: '.', marks: ['i']}, plain('“ — '), plain('(')]},
+    {surface: 'next', offset: 11, runs: [plain('Next')]},
+    {surface: null, runs: [plain(')'), {text: '\n', marks: [], line_break: true}, plain('¡')]},
+    {surface: 'again', offset: 18, runs: [plain('Again')]},
+    {surface: null, runs: [plain('!')]},
+  ]});
+  const [first, dash, second, authoredBreak, third] = node.children;
+  assert.equal(first.classList.contains('word-punctuation'), true);
+  assert.deepEqual(first.children.map(child => child.textContent || child.tag), ['„', 'button', 'i', '“']);
+  assert.equal(first.children[1].dataset.surface, 'fall');
+  assert.equal(first.children[1].dataset.offset, '1');
+  assert.equal(first.children[1].children[0].textContent, 'Fall');
+  assert.equal(first.children[2].children[0].textContent, '.');
+  assert.equal(dash.textContent, ' — ');
+  assert.deepEqual(second.children.map(child => child.textContent || child.tag), ['(', 'button', ')']);
+  assert.equal(authoredBreak.textContent, '\n');
+  assert.deepEqual(third.children.map(child => child.textContent || child.tag), ['¡', 'button', '!']);
+});
+
 test('refresh restores a position in the same book and ignores a different book identity', async () => {
   const state = {
     reading: { scope: 'book-1', chapter: 'c00001', block: 'b1', fraction: 0.25 },
